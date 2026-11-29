@@ -23,7 +23,7 @@ static volatile bool motion_process_pending;  /**< True when a control update is
 static bool speed_filter_active;              /**< True after the speed EMA receives its first sample. */
 static float last_filtered_speed;             /**< Last EMA-filtered signed rover speed in mm/s. */
 
-#define M_SPEED_FILTER_ALPHA           0.1f   /**< EMA weight applied to each new rover-speed sample. */
+#define M_SPEED_FILTER_ALPHA           0.8f   /**< EMA weight applied to each new rover-speed sample. */
 #define M_DIAGONAL_TURN_RATIO          0.5f   /**< Turn component for diagonal commands. */
 #define M_MAX_LINEAR_SPEED_MM_S        250.0f /**< Maximum requested wheel speed. */
 #define M_MAX_DIFFERENCE_MM_S          40.0f  /**< Difference above which reversal is delayed. */
@@ -258,7 +258,7 @@ HAL_StatusTypeDef M_Init(void) {
 	hleft_motor.config.motor_rpm = 90U;
 	hleft_motor.config.htim_pwm = &htim3;
 	hleft_motor.config.pwm_channel = TIM_CHANNEL_1;
-	hleft_motor.config.invert_dir = RMC_INVERT_DIR_DISABLE;
+	hleft_motor.config.invert_dir = RMC_INVERT_DIR_ENABLE;
 	hleft_motor.config.htim_enc = &htim2;
 	hleft_motor.config.wheel_circum_mm = 204U;
 	hleft_motor.config.ticks_per_wheel_rev = 2475U;
@@ -267,8 +267,8 @@ HAL_StatusTypeDef M_Init(void) {
 	hleft_motor.config.in1_pin = GPIO_PIN_0;
 	hleft_motor.config.in2_port = GPIOD;
 	hleft_motor.config.in2_pin = GPIO_PIN_1;
-	hleft_motor.config.kp = 0.0f;
-	hleft_motor.config.ki = 0.0f;
+	hleft_motor.config.kp = 1.0f;
+	hleft_motor.config.ki = 3.0f;
 	hleft_motor.config.kd = 0.0f;
 	if (RMC_Init(&hleft_motor) != HAL_OK) {
 		SS_RequestState(SS_State_Systemfault);
@@ -278,7 +278,7 @@ HAL_StatusTypeDef M_Init(void) {
 	hright_motor.config.motor_rpm = 90U;
 	hright_motor.config.htim_pwm = &htim3;
 	hright_motor.config.pwm_channel = TIM_CHANNEL_2;
-	hright_motor.config.invert_dir = RMC_INVERT_DIR_DISABLE;
+	hright_motor.config.invert_dir = RMC_INVERT_DIR_ENABLE;
 	hright_motor.config.htim_enc = &htim5;
 	hright_motor.config.wheel_circum_mm = 204U;
 	hright_motor.config.ticks_per_wheel_rev = 2475U;
@@ -287,8 +287,8 @@ HAL_StatusTypeDef M_Init(void) {
 	hright_motor.config.in1_pin = GPIO_PIN_2;
 	hright_motor.config.in2_port = GPIOD;
 	hright_motor.config.in2_pin = GPIO_PIN_3;
-	hright_motor.config.kp = 0.0f;
-	hright_motor.config.ki = 0.0f;
+	hright_motor.config.kp = 1.0f;
+	hright_motor.config.ki = 3.0f;
 	hright_motor.config.kd = 0.0f;
 	if (RMC_Init(&hright_motor) != HAL_OK) {
 		SS_RequestState(SS_State_Systemfault);
