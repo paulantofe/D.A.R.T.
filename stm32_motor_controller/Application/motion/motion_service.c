@@ -20,11 +20,24 @@ static bool is_initialized;                   /**< True after successful initial
 static float requested_linear_speed;          /**< Requested non-negative speed magnitude. */
 static M_Direction_t requested_direction;     /**< Requested rover direction. */
 static volatile bool motion_process_pending;  /**< True when a control update is pending. */
+static bool speed_filter_active;              /**< True after the speed EMA receives its first sample. */
+static float last_filtered_speed;             /**< Last EMA-filtered signed rover speed in mm/s. */
 
+#define M_SPEED_FILTER_ALPHA           0.1f   /**< EMA weight applied to each new rover-speed sample. */
 #define M_DIAGONAL_TURN_RATIO          0.5f   /**< Turn component for diagonal commands. */
 #define M_MAX_LINEAR_SPEED_MM_S        250.0f /**< Maximum requested wheel speed. */
 #define M_MAX_DIFFERENCE_MM_S          40.0f  /**< Difference above which reversal is delayed. */
 #define M_REST_SPEED_THRESHOLD_MM_S    5.0f   /**< Maximum measured speed considered stopped. */
+
+/**
+ * @brief Calculate the rover's signed linear speed from both wheel speeds.
+ * @param[in] speed_left Signed left-wheel speed in millimeters per second.
+ * @param[in] speed_right Signed right-wheel speed in millimeters per second.
+ * @return The arithmetic mean of the two wheel speeds.
+ */
+static float calculate_rover_speed(const float speed_left, const float speed_right) {
+	return (speed_left + speed_right) / 2.0f;
+}
 
 /**
  * @brief Check whether a direction enum value is supported.
@@ -285,6 +298,8 @@ HAL_StatusTypeDef M_Init(void) {
 	requested_linear_speed = 0.0f;
 	requested_direction = M_DIRECTION_STOP;
 	motion_process_pending = false;
+	speed_filter_active = false;
+	last_filtered_speed = 0.0f;
 
 	status = HAL_TIM_Base_Start_IT(&htim6);
 	if (status != HAL_OK) {
@@ -386,6 +401,39 @@ HAL_StatusTypeDef M_Process(void) {
 		return HAL_ERROR;
 	}
 
+	return HAL_OK;
+}
+
+HAL_StatusTypeDef M_GetSpeed(float *rover_speed) {
+	HAL_StatusTypeDef status;
+
+	if (!is_initialized || rover_speed == NULL) {
+		return HAL_ERROR;
+	}
+
+	float raw_speed_left;
+	float raw_speed_right;
+
+	status = RMC_GetSpeed(&hleft_motor, &raw_speed_left);
+	if (status != HAL_OK) {
+		return status;
+	}
+
+	status = RMC_GetSpeed(&hright_motor, &raw_speed_right);
+	if (status != HAL_OK) {
+		return status;
+	}
+
+	if (!speed_filter_active) {
+		speed_filter_active = true;
+		last_filtered_speed = calculate_rover_speed(raw_speed_left, raw_speed_right);
+	} else {
+		last_filtered_speed += M_SPEED_FILTER_ALPHA
+				* (calculate_rover_speed(raw_speed_left, raw_speed_right)
+						- last_filtered_speed);
+	}
+
+	*rover_speed = last_filtered_speed;
 	return HAL_OK;
 }
 

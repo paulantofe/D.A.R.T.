@@ -84,6 +84,19 @@ void M_RequestMotionProcess(void);
  */
 HAL_StatusTypeDef M_Process(void);
 
+/**
+ * @brief Read the EMA-filtered average speed of the rover.
+ * @param[out] rover_speed Destination for the filtered average wheel speed in
+ *                         millimeters per second.
+ * @retval HAL_OK      Speed read successfully.
+ * @retval HAL_ERROR   Service is uninitialized or the argument is invalid.
+ * @retval HAL_BUSY    A motor-driver operation is currently busy.
+ * @retval HAL_TIMEOUT A motor-driver operation timed out.
+ * @note    The raw rover speed is calculated as the average of the signed
+ *          left- and right-wheel speeds, then smoothed with an EMA.
+ */
+HAL_StatusTypeDef M_GetSpeed(float *rover_speed);
+
 /* -------------------------------------------------------- */
 
 #endif /* MOTION_MOTION_SERVICE_H_ */
