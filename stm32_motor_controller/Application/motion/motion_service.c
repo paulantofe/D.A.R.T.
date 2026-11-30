@@ -23,9 +23,9 @@ static volatile bool motion_process_pending;  /**< True when a control update is
 static bool speed_filter_active;              /**< True after the speed EMA receives its first sample. */
 static float last_filtered_speed;             /**< Last EMA-filtered signed rover speed in mm/s. */
 
-#define M_SPEED_FILTER_ALPHA           0.8f   /**< EMA weight applied to each new rover-speed sample. */
+#define M_SPEED_FILTER_ALPHA           0.4f   /**< EMA weight applied to each new rover-speed sample. */
 #define M_DIAGONAL_TURN_RATIO          0.5f   /**< Turn component for diagonal commands. */
-#define M_MAX_LINEAR_SPEED_MM_S        250.0f /**< Maximum requested wheel speed. */
+#define M_MAX_LINEAR_SPEED_MM_S        200.0f /**< Maximum requested wheel speed. */
 #define M_MAX_DIFFERENCE_MM_S          40.0f  /**< Difference above which reversal is delayed. */
 #define M_REST_SPEED_THRESHOLD_MM_S    5.0f   /**< Maximum measured speed considered stopped. */
 
@@ -434,6 +434,19 @@ HAL_StatusTypeDef M_GetSpeed(float *rover_speed) {
 	}
 
 	*rover_speed = last_filtered_speed;
+	return HAL_OK;
+}
+
+HAL_StatusTypeDef M_GetWheelSpeeds(float *left_speed, float *right_speed) {
+	if (!is_initialized || left_speed == NULL || right_speed == NULL) {
+		return HAL_ERROR;
+	}
+
+	if (RMC_GetSpeed(&hleft_motor, left_speed) != HAL_OK
+			|| RMC_GetSpeed(&hright_motor, right_speed) != HAL_OK) {
+		return HAL_ERROR;
+	}
+
 	return HAL_OK;
 }
 

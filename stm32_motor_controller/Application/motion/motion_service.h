@@ -97,6 +97,17 @@ HAL_StatusTypeDef M_Process(void);
  */
 HAL_StatusTypeDef M_GetSpeed(float *rover_speed);
 
+/**
+ * @brief Read the current left- and right-wheel speeds.
+ * @param[out] left_speed Destination for the left-wheel speed in millimeters
+ *                        per second.
+ * @param[out] right_speed Destination for the right-wheel speed in millimeters
+ *                         per second.
+ * @retval HAL_OK      Speeds read successfully.
+ * @retval HAL_ERROR   Service is uninitialized or an argument is invalid.
+ */
+HAL_StatusTypeDef M_GetWheelSpeeds(float *left_speed, float *right_speed);
+
 /* -------------------------------------------------------- */
 
 #endif /* MOTION_MOTION_SERVICE_H_ */
