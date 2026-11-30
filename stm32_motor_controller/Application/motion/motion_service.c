@@ -28,16 +28,12 @@ static float last_filtered_speed;             /**< Last EMA-filtered signed rove
 #define M_MAX_LINEAR_SPEED_MM_S        200.0f /**< Maximum requested wheel speed. */
 #define M_MAX_DIFFERENCE_MM_S          40.0f  /**< Difference above which reversal is delayed. */
 #define M_REST_SPEED_THRESHOLD_MM_S    5.0f   /**< Maximum measured speed considered stopped. */
+#define M_SPEED_WINDOW_SIZE            10U
 
-/**
- * @brief Calculate the rover's signed linear speed from both wheel speeds.
- * @param[in] speed_left Signed left-wheel speed in millimeters per second.
- * @param[in] speed_right Signed right-wheel speed in millimeters per second.
- * @return The arithmetic mean of the two wheel speeds.
- */
-static float calculate_rover_speed(const float speed_left, const float speed_right) {
-	return (speed_left + speed_right) / 2.0f;
-}
+static float window_speeds[M_SPEED_WINDOW_SIZE];
+static uint32_t write_index;
+static volatile uint32_t sample_count;
+static volatile float window_sum;
 
 /**
  * @brief Check whether a direction enum value is supported.
@@ -223,6 +219,19 @@ static bool M_MotorsAtRest(void) {
 			<= M_REST_SPEED_THRESHOLD_MM_S;
 }
 
+static void M_AddSpeedSample(float raw_speed) {
+	if (sample_count < M_SPEED_WINDOW_SIZE) {
+		++sample_count;
+	} else {
+		window_sum -= window_speeds[write_index];
+	}
+
+	window_speeds[write_index] = raw_speed;
+	window_sum += raw_speed;
+
+	write_index = (write_index + 1U) % M_SPEED_WINDOW_SIZE;
+}
+
 /* ---------------------------------------------------------------- */
 
 
@@ -300,6 +309,12 @@ HAL_StatusTypeDef M_Init(void) {
 	motion_process_pending = false;
 	speed_filter_active = false;
 	last_filtered_speed = 0.0f;
+	for (uint32_t i = 0U; i < M_SPEED_WINDOW_SIZE; ++i) {
+		window_speeds[i] = 0.0f;
+	}
+	write_index = 0U;
+	sample_count = 0U;
+	window_sum = 0.0f;
 
 	status = HAL_TIM_Base_Start_IT(&htim6);
 	if (status != HAL_OK) {
@@ -337,6 +352,19 @@ void M_RequestMotionProcess(void) {
 	}
 
 	motion_process_pending = true;
+}
+
+void M_RequestSampleAdd(void) {
+	float linear_speed;
+
+	if (!is_initialized) {
+		return;
+	}
+
+	if (RMC_GetLinearSpeed(&hleft_motor, &hright_motor, &linear_speed)
+			== HAL_OK) {
+		M_AddSpeedSample(linear_speed);
+	}
 }
 
 HAL_StatusTypeDef M_Process(void) {
@@ -404,36 +432,43 @@ HAL_StatusTypeDef M_Process(void) {
 	return HAL_OK;
 }
 
-HAL_StatusTypeDef M_GetSpeed(float *rover_speed) {
-	HAL_StatusTypeDef status;
+HAL_StatusTypeDef M_GetSpeed(int32_t *rover_speed) {
+	uint32_t current_sample_count;
+	float current_window_sum;
+	uint32_t interrupt_state;
 
 	if (!is_initialized || rover_speed == NULL) {
 		return HAL_ERROR;
 	}
 
-	float raw_speed_left;
-	float raw_speed_right;
-
-	status = RMC_GetSpeed(&hleft_motor, &raw_speed_left);
-	if (status != HAL_OK) {
-		return status;
+	interrupt_state = __get_PRIMASK();
+	__disable_irq();
+	current_sample_count = sample_count;
+	current_window_sum = window_sum;
+	if (interrupt_state == 0U) {
+		__enable_irq();
 	}
 
-	status = RMC_GetSpeed(&hright_motor, &raw_speed_right);
-	if (status != HAL_OK) {
-		return status;
+	if (current_sample_count == 0U) {
+		return HAL_ERROR;
 	}
+
+	float window_avg_speed = current_window_sum
+			/ (float)current_sample_count;
 
 	if (!speed_filter_active) {
 		speed_filter_active = true;
-		last_filtered_speed = calculate_rover_speed(raw_speed_left, raw_speed_right);
+		last_filtered_speed = window_avg_speed;
 	} else {
 		last_filtered_speed += M_SPEED_FILTER_ALPHA
-				* (calculate_rover_speed(raw_speed_left, raw_speed_right)
-						- last_filtered_speed);
+				* (window_avg_speed - last_filtered_speed);
 	}
 
-	*rover_speed = last_filtered_speed;
+	if (last_filtered_speed >= 0.0f) {
+		*rover_speed = (int32_t)(last_filtered_speed + 0.5f);
+	} else {
+		*rover_speed = (int32_t)(last_filtered_speed - 0.5f);
+	}
 	return HAL_OK;
 }
 

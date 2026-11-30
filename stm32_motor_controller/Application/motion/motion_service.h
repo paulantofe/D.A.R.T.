@@ -73,6 +73,13 @@ HAL_StatusTypeDef M_SetDirection(M_Direction_t direction);
 void M_RequestMotionProcess(void);
 
 /**
+ * @brief Capture one dashboard speed sample.
+ * @details Reads the latest motor speeds and updates the dashboard moving
+ *          average. Intended for the 10 ms timer callback.
+ */
+void M_RequestSampleAdd(void);
+
+/**
  * @brief Process one pending motion-control update.
  * @details Converts the requested direction and speed into left and right
  *          wheel targets, applies wheel-speed limits, handles large reversals,
@@ -86,16 +93,16 @@ HAL_StatusTypeDef M_Process(void);
 
 /**
  * @brief Read the EMA-filtered average speed of the rover.
- * @param[out] rover_speed Destination for the filtered average wheel speed in
- *                         millimeters per second.
+ * @param[out] rover_speed Destination for the rounded filtered average wheel
+ *                         speed in millimeters per second.
  * @retval HAL_OK      Speed read successfully.
  * @retval HAL_ERROR   Service is uninitialized or the argument is invalid.
  * @retval HAL_BUSY    A motor-driver operation is currently busy.
  * @retval HAL_TIMEOUT A motor-driver operation timed out.
- * @note    The raw rover speed is calculated as the average of the signed
- *          left- and right-wheel speeds, then smoothed with an EMA.
+ * @note    The raw rover speed is averaged over the dashboard sample window,
+ *          smoothed with an EMA, and rounded to the nearest integer.
  */
-HAL_StatusTypeDef M_GetSpeed(float *rover_speed);
+HAL_StatusTypeDef M_GetSpeed(int32_t *rover_speed);
 
 /**
  * @brief Read the current left- and right-wheel speeds.
