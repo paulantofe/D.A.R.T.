@@ -88,7 +88,7 @@ HAL_StatusTypeDef L298N_INPins_Config(void) {
 	return HAL_OK;
 }
 
-void UART_Config(void) {
+HAL_StatusTypeDef UART_Config(void) {
 	huart1.Instance = USART1;
 	huart1.Init.BaudRate = 115200;
 	huart1.Init.Mode = UART_MODE_TX_RX;
@@ -100,7 +100,10 @@ void UART_Config(void) {
 
 	if (HAL_UART_Init(&huart1) != HAL_OK) {
 		SS_RequestState(SS_State_Systemfault);
+		return HAL_ERROR;
 	}
+
+	return HAL_OK;
 }
 
 HAL_StatusTypeDef I2C_Config(void) {

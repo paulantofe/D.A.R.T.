@@ -53,7 +53,7 @@ HAL_StatusTypeDef L298N_INPins_Config(void);
  * @details The UART Protocol is used to transmit/receive messages to/from esp32 (Master).
  *          Instance: USART1 | TX: PB6 | RX: PB7 | Baud: 115200.
  */
-void UART_Config(void);
+HAL_StatusTypeDef UART_Config(void);
 
 /**
  * @brief   Configure the I2C2 Peripheral.
