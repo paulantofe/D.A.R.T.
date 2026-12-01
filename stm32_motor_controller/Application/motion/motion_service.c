@@ -23,7 +23,7 @@ static volatile bool motion_process_pending;  /**< True when a control update is
 static bool speed_filter_active;              /**< True after the speed EMA receives its first sample. */
 static float last_filtered_speed;             /**< Last EMA-filtered signed rover speed in mm/s. */
 
-#define M_SPEED_FILTER_ALPHA           0.4f   /**< EMA weight applied to each new rover-speed sample. */
+#define M_SPEED_FILTER_ALPHA           0.7f   /**< EMA weight applied to each new rover-speed sample. */
 #define M_DIAGONAL_TURN_RATIO          0.5f   /**< Turn component for diagonal commands. */
 #define M_MAX_LINEAR_SPEED_MM_S        200.0f /**< Maximum requested wheel speed. */
 #define M_MAX_DIFFERENCE_MM_S          40.0f  /**< Difference above which reversal is delayed. */
