@@ -178,7 +178,11 @@ HAL_StatusTypeDef SS_Process(void) {
 
 	case SS_State_Moving:
 		if (system_state_service.was_in_failsafe) {
-			return HAL_ERROR;
+			if (F_ExitFailsafe() != HAL_OK) {
+				SS_RetryRequestedState();
+				return HAL_ERROR;
+			}
+			system_state_service.was_in_failsafe = false;
 		}
 
 		if (system_state_service.system_state != SS_State_Moving
