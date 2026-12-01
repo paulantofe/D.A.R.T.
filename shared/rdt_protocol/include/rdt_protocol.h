@@ -35,8 +35,9 @@ extern "C" {
 #define RDT_STATUS_TYPE      0x02U
 #define RDT_HANDSHAKE_TYPE   0x03U
 
-#define RDT_CONTROL_LENGTH   0x02U
-#define RDT_STATUS_LENGTH    0x08U
+#define RDT_CONTROL_LENGTH   0x03U
+#define RDT_CONTROL_MAX_SPEED_MM_S 200U
+#define RDT_STATUS_LENGTH    0x0DU
 #define RDT_HANDSHAKE_LENGTH 0x01U
 
 /** @} */
@@ -220,39 +221,44 @@ RDT_Result_t RDT_Parser_PushByte(
 );
 
 /**
- * @brief Decode a status payload into battery voltage and rover speed.
+ * @brief Decode a status payload into battery percentage, current, and speed.
  *
- * The payload must contain two four-byte ASCII values in the form a.bc,
- * without a separator.
+ * The payload contains three fixed-width ASCII values without separators:
+ * battery percentage (000-100), current (+00.00/-00.00), and speed
+ * (+000/-000) in millimeters per second.
  *
  * @param[in]  payload         Status payload.
  * @param[in]  payload_length  Number of bytes in payload.
- * @param[out] battery_voltage Decoded battery voltage.
- * @param[out] speed_mps       Decoded rover speed in metres per second.
+ * @param[out] battery_percent Decoded battery percentage.
+ * @param[out] current_a       Decoded current in amperes.
+ * @param[out] speed_mm_s      Decoded rover speed in millimeters per second.
  * @return RDT_RESULT_OK on success, or RDT_RESULT_INVALID_FRAME.
  */
 RDT_Result_t RDT_Status_Decode(
     const uint8_t *payload,
     uint8_t payload_length,
-    float *battery_voltage,
-    float *speed_mps
+    uint8_t *battery_percent,
+    float *current_a,
+    int32_t *speed_mm_s
 );
 
 /**
- * @brief Encode battery voltage and rover speed into a status payload.
+ * @brief Encode battery percentage, current, and speed into a status payload.
  *
- * Values are rounded to two decimal places and must fit the wire format
- * 0.00 through 9.99.
+ * The battery percentage must be 0-100, current must fit -99.99 to +99.99
+ * amperes, and speed must fit -999 to +999 millimeters per second.
  *
- * @param[in]  battery_voltage Battery voltage to encode.
- * @param[in]  speed_mps       Rover speed in metres per second.
+ * @param[in]  battery_percent Battery percentage to encode.
+ * @param[in]  current_a       Current in amperes to encode.
+ * @param[in]  speed_mm_s      Rover speed in millimeters per second.
  * @param[out] payload         Destination status payload.
  * @param[in]  payload_capacity Size of payload in bytes.
  * @return RDT_RESULT_OK on success, or RDT_RESULT_INVALID_FRAME.
  */
 RDT_Result_t RDT_Status_Encode(
-    float battery_voltage,
-    float speed_mps,
+    uint8_t battery_percent,
+    float current_a,
+    int32_t speed_mm_s,
     uint8_t *payload,
     uint8_t payload_capacity
 );
@@ -263,20 +269,23 @@ RDT_Result_t RDT_Status_Encode(
  * @param[in]  payload         Status payload.
  * @param[in]  payload_length  Number of bytes in payload.
  * @param[out] motor_cmd       Decoded motor command.
- * @param[out] headlight_cmd   Decoded headlight command.
+ * @param[out] headlight_cmd Decoded headlight command.
+ * @param[out] speed_mm_s    Decoded speed setpoint in millimeters per second.
  * @return RDT_RESULT_OK on success, or RDT_RESULT_INVALID_FRAME.
  */
 RDT_Result_t RDT_Command_Decode(
     const uint8_t *payload,
     uint8_t payload_length,
     uint8_t *motor_cmd,
-    uint8_t *headlight_cmd
+    uint8_t *headlight_cmd,
+    uint8_t *speed_mm_s
 );
 
 /**
- * @brief Encode motor and headlight commands into a control payload.
+ * @brief Encode motor, headlight, and speed commands into a control payload.
  * @param[in]  motor_cmd       Motor command from @ref RDT_ControlPayloads
  * @param[in]  headlight_cmd   Headlight command from @ref RDT_ControlPayloads
+ * @param[in]  speed_mm_s      Speed setpoint in millimeters per second.
  * @param[out] payload         Destination status payload.
  * @param[in]  payload_capacity Size of payload in bytes.
  * @return RDT_RESULT_OK on success, or RDT_RESULT_INVALID_FRAME.
@@ -284,6 +293,7 @@ RDT_Result_t RDT_Command_Decode(
 RDT_Result_t RDT_Command_Encode(
     uint8_t motor_cmd,
     uint8_t headlight_cmd,
+    uint8_t speed_mm_s,
     uint8_t *payload,
     uint8_t payload_capacity
 );

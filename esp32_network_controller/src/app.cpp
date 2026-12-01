@@ -17,10 +17,19 @@ void SystemFault_Enter(void) {
 
     Serial.println("[SYSTEM] Encountered System Fault. Please reboot the rover.");
     
-    const uint8_t response = RDT_CONTROL_SYSTEM_FAULT;
+    uint8_t response[RDT_CONTROL_LENGTH];
+    if (RDT_Command_Encode(
+            RDT_CONTROL_SYSTEM_FAULT,
+            RDT_CONTROL_HEADLIGHT_OFF,
+            0U,
+            response,
+            RDT_CONTROL_LENGTH
+        ) != RDT_RESULT_OK) {
+        return;
+    }
 
     while (true) {
-        RDT_SendFrame(RDT_CONTROL_TYPE, &response, RDT_CONTROL_LENGTH);
+        RDT_SendFrame(RDT_CONTROL_TYPE, response, RDT_CONTROL_LENGTH);
         
         delay(50U);
     }    
@@ -114,7 +123,8 @@ static void Serial1_Send(void) {
     }
     
     if (!RDT_Control_Motor_IsValid(current_motor_cmd) ||
-        !RDT_Control_Headlight_IsValid(current_headlight_cmd)) {
+        !RDT_Control_Headlight_IsValid(current_headlight_cmd) ||
+        current_speed_mm_s > RDT_CONTROL_MAX_SPEED_MM_S) {
         return;
     }
 
@@ -128,6 +138,7 @@ static void Serial1_Send(void) {
     if (RDT_Command_Encode(
         current_motor_cmd,
         current_headlight_cmd,
+        current_speed_mm_s,
         current_command,
         RDT_CONTROL_LENGTH
     ) != RDT_RESULT_OK) {

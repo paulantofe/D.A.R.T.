@@ -24,6 +24,9 @@ extern volatile uint8_t current_motor_cmd;
 /** Current headlight control payload transmitted to the STM32. */
 extern volatile uint8_t current_headlight_cmd;
 
+/** Current speed setpoint transmitted to the STM32, in millimeters per second. */
+extern volatile uint8_t current_speed_mm_s;
+
 /** Battery charge percentage, or "N/A" when it is unavailable. */
 extern String battery_level;
 

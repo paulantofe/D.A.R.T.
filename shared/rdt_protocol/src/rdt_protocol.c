@@ -4,6 +4,7 @@
  */
 
 #include <stddef.h>
+#include <math.h>
 #include "rdt_protocol.h"
 
 /* ------------------ Static Helper Functions ------------------ */
@@ -133,40 +134,71 @@ static bool RDT_AppendByte(
     return true;
 }
 
-/**
- * @brief Parse one fixed-width a.bc ASCII value.
- */
-static bool RDT_ParseFloat(const uint8_t *text, float *value) {
+static bool RDT_ParseBatteryPercent(
+    const uint8_t *text,
+    uint8_t *battery_percent
+) {
     if (text[0] < '0' || text[0] > '9' ||
-        text[1] != '.' ||
+        text[1] < '0' || text[1] > '9' ||
+        text[2] < '0' || text[2] > '9') {
+        return false;
+    }
+
+    const uint16_t value =
+        (uint16_t)(text[0] - '0') * 100U +
+        (uint16_t)(text[1] - '0') * 10U +
+        (uint16_t)(text[2] - '0');
+
+    if (value > 100U) {
+        return false;
+    }
+
+    *battery_percent = (uint8_t)value;
+    return true;
+}
+
+static bool RDT_ParseCurrent(const uint8_t *text, float *current_a) {
+    if ((text[0] != '+' && text[0] != '-') ||
+        text[1] < '0' || text[1] > '9' ||
+        text[2] < '0' || text[2] > '9' ||
+        text[3] != '.' ||
+        text[4] < '0' || text[4] > '9' ||
+        text[5] < '0' || text[5] > '9') {
+        return false;
+    }
+
+    const int32_t scaled =
+        (int32_t)(text[1] - '0') * 1000 +
+        (int32_t)(text[2] - '0') * 100 +
+        (int32_t)(text[4] - '0') * 10 +
+        (int32_t)(text[5] - '0');
+
+    *current_a = (float)scaled / 100.0f;
+    if (text[0] == '-') {
+        *current_a = -*current_a;
+    }
+
+    return true;
+}
+
+static bool RDT_ParseSpeed(const uint8_t *text, int32_t *speed_mm_s) {
+    if ((text[0] != '+' && text[0] != '-') ||
+        text[1] < '0' || text[1] > '9' ||
         text[2] < '0' || text[2] > '9' ||
         text[3] < '0' || text[3] > '9') {
         return false;
     }
 
-    *value = (float) (text[0] - '0') +
-             (float) (text[2] - '0') / 10.0f +
-             (float) (text[3] - '0') / 100.0f;
+    int32_t value =
+        (int32_t)(text[1] - '0') * 100 +
+        (int32_t)(text[2] - '0') * 10 +
+        (int32_t)(text[3] - '0');
 
-    return true;
-}
-
-/**
- * @brief Format a value as a fixed-width a.bc ASCII value.
- */
-static bool RDT_ParseText(float value, uint8_t *text) {
-    if (value < 0.0f || value > 9.99f) {
-        return false;
+    if (text[0] == '-') {
+        value = -value;
     }
 
-    const uint16_t scaled =
-        (uint16_t)(value * 100.0f + 0.5f);
-
-    text[0] = (uint8_t)(scaled / 100U) + '0';
-    text[1] = '.';
-    text[2] = (uint8_t)((scaled / 10U) % 10U) + '0';
-    text[3] = (uint8_t)(scaled % 10U) + '0';
-
+    *speed_mm_s = value;
     return true;
 }
 
@@ -304,18 +336,20 @@ RDT_Result_t RDT_Parser_PushByte(
 RDT_Result_t RDT_Status_Decode(
     const uint8_t *payload,
     uint8_t payload_length,
-    float *battery_voltage,
-    float *speed_mps
+    uint8_t *battery_percent,
+    float *current_a,
+    int32_t *speed_mm_s
 ) {
     if (payload == NULL || payload_length == 0 || payload_length != RDT_STATUS_LENGTH ||
-        battery_voltage == NULL || speed_mps == NULL) {
+        battery_percent == NULL || current_a == NULL || speed_mm_s == NULL) {
         return RDT_RESULT_INVALID_FRAME;
     }
 
-    bool valid_battery = RDT_ParseFloat(&payload[0], battery_voltage);
-    bool valid_speed   = RDT_ParseFloat(&payload[4], speed_mps);
+    bool valid_battery = RDT_ParseBatteryPercent(&payload[0], battery_percent);
+    bool valid_current = RDT_ParseCurrent(&payload[3], current_a);
+    bool valid_speed   = RDT_ParseSpeed(&payload[9], speed_mm_s);
 
-    if (!valid_battery || !valid_speed) {
+    if (!valid_battery || !valid_current || !valid_speed) {
         return RDT_RESULT_INVALID_FRAME;
     }
 
@@ -323,8 +357,9 @@ RDT_Result_t RDT_Status_Decode(
 }
 
 RDT_Result_t RDT_Status_Encode(
-    float battery_voltage,
-    float speed_mps,
+    uint8_t battery_percent,
+    float current_a,
+    int32_t speed_mm_s,
     uint8_t *payload,
     uint8_t payload_capacity
 ) {
@@ -332,12 +367,37 @@ RDT_Result_t RDT_Status_Encode(
         return RDT_RESULT_INVALID_FRAME;
     }
 
-    bool valid_battery = RDT_ParseText(battery_voltage, &payload[0]);
-    bool valid_speed   = RDT_ParseText(speed_mps, &payload[4]);
-
-    if (!valid_battery || !valid_speed) {
+    if (battery_percent > 100U ||
+        !isfinite(current_a) || current_a < -99.99f || current_a > 99.99f ||
+        speed_mm_s < -999 || speed_mm_s > 999) {
         return RDT_RESULT_INVALID_FRAME;
     }
+
+    payload[0] = (uint8_t)(battery_percent / 100U) + '0';
+    payload[1] = (uint8_t)((battery_percent / 10U) % 10U) + '0';
+    payload[2] = (uint8_t)(battery_percent % 10U) + '0';
+
+    const bool current_negative = current_a < 0.0f;
+    const uint32_t current_scaled =
+        (uint32_t)((current_negative ? -current_a : current_a) * 100.0f + 0.5f);
+    if (current_scaled > 9999U) {
+        return RDT_RESULT_INVALID_FRAME;
+    }
+
+    payload[3] = current_negative ? '-' : '+';
+    payload[4] = (uint8_t)(current_scaled / 1000U) + '0';
+    payload[5] = (uint8_t)((current_scaled / 100U) % 10U) + '0';
+    payload[6] = '.';
+    payload[7] = (uint8_t)((current_scaled / 10U) % 10U) + '0';
+    payload[8] = (uint8_t)(current_scaled % 10U) + '0';
+
+    const bool speed_negative = speed_mm_s < 0;
+    const uint32_t speed_magnitude =
+        (uint32_t)(speed_negative ? -speed_mm_s : speed_mm_s);
+    payload[9] = speed_negative ? '-' : '+';
+    payload[10] = (uint8_t)(speed_magnitude / 100U) + '0';
+    payload[11] = (uint8_t)((speed_magnitude / 10U) % 10U) + '0';
+    payload[12] = (uint8_t)(speed_magnitude % 10U) + '0';
 
     return RDT_RESULT_OK;
 }
@@ -346,22 +406,25 @@ RDT_Result_t RDT_Command_Decode(
     const uint8_t *payload,
     uint8_t payload_length,
     uint8_t *motor_cmd,
-    uint8_t *headlight_cmd
+    uint8_t *headlight_cmd,
+    uint8_t *speed_mm_s
 ) {
     if (payload == NULL || payload_length == 0 || payload_length != RDT_CONTROL_LENGTH ||
-        motor_cmd == NULL ||  headlight_cmd == NULL) {
+        motor_cmd == NULL || headlight_cmd == NULL || speed_mm_s == NULL) {
         return RDT_RESULT_INVALID_FRAME;
     }
 
     bool valid_motor_cmd = RDT_Control_Motor_IsValid(payload[0]);
     bool valid_headlight_cmd = RDT_Control_Headlight_IsValid(payload[1]);
 
-    if (!valid_motor_cmd || !valid_headlight_cmd) {
+    if (!valid_motor_cmd || !valid_headlight_cmd ||
+        payload[2] > RDT_CONTROL_MAX_SPEED_MM_S) {
         return RDT_RESULT_INVALID_FRAME;
     }
 
     *motor_cmd = payload[0];
     *headlight_cmd = payload[1];
+    *speed_mm_s = payload[2];
 
     return RDT_RESULT_OK;
 }
@@ -369,6 +432,7 @@ RDT_Result_t RDT_Command_Decode(
 RDT_Result_t RDT_Command_Encode(
     uint8_t motor_cmd,
     uint8_t headlight_cmd,
+    uint8_t speed_mm_s,
     uint8_t *payload,
     uint8_t payload_capacity
 ) {
@@ -379,12 +443,14 @@ RDT_Result_t RDT_Command_Encode(
     bool valid_motor_cmd = RDT_Control_Motor_IsValid(motor_cmd);
     bool valid_headlight_cmd = RDT_Control_Headlight_IsValid(headlight_cmd);
 
-    if (!valid_motor_cmd || !valid_headlight_cmd) {
+    if (!valid_motor_cmd || !valid_headlight_cmd ||
+        speed_mm_s > RDT_CONTROL_MAX_SPEED_MM_S) {
         return RDT_RESULT_INVALID_FRAME;
     }
 
     payload[0] = motor_cmd;
     payload[1] = headlight_cmd;
+    payload[2] = speed_mm_s;
 
     return RDT_RESULT_OK;
 }

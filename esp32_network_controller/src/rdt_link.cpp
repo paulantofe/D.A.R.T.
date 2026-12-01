@@ -201,6 +201,7 @@ void RDT_Link_CheckTimeout(uint32_t now) {
             req_counter = 0U;
             reset = true;
             current_motor_cmd = RDT_CONTROL_STOP;
+            current_speed_mm_s = 0U;
         }
 
         return;
@@ -213,6 +214,7 @@ void RDT_Link_CheckTimeout(uint32_t now) {
         req_counter = 0U;
         reset = true;
         current_motor_cmd = RDT_CONTROL_STOP;
+        current_speed_mm_s = 0U;
         if (boot_handshake) {
             boot_handshake = false;
             SystemFault_Enter();
@@ -229,19 +231,22 @@ void RDT_Link_CheckTimeout(uint32_t now) {
  * @brief Decode and publish a valid STM32 status frame.
  */
 void RDT_Handle_Status(RDT_Frame_t *frame) {
-    float battery, speed;
+    uint8_t battery_percent;
+    float current_a;
+    int32_t speed_mm_s;
     
     const RDT_Result_t decode_result =
         RDT_Status_Decode(
             frame->payload,
             frame->length,
-            &battery,
-            &speed
+            &battery_percent,
+            &current_a,
+            &speed_mm_s
         );
 
     if (decode_result == RDT_RESULT_OK) {
-        battery_level = String(battery);
-        speed_mps = String(speed);
+        battery_level = String(battery_percent);
+        speed_mps = String((float)speed_mm_s / 1000.0f);
         last_status_received = millis();
     }
 }

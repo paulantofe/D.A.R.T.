@@ -39,11 +39,15 @@ Originally conceived as a university project, this repository represents a pursu
     * One-byte CRC calculated using the MSB-first algorithm
     * Calculated before escaping and validated after unescaping
 * **Status payload:** `Type = RDT_STATUS_TYPE`, `Length = RDT_STATUS_LENGTH`
-  * Layout: `<battery><speed>`
-  * `battery`: four ASCII bytes in the `a.bc` format, measured in volts
-  * `speed`: four ASCII bytes in the `a.bc` format, measured in meters per second
-  * The complete payload is eight ASCII bytes with no separator. For example,
-    `7.40` and `1.25` are transmitted as `7.401.25`.
+  * Layout: `<battery_percent><current><speed>`
+  * `battery_percent`: three ASCII digits in the `000` through `100` range
+  * `current`: six signed ASCII bytes in the `+00.00` format, measured in amperes
+  * `speed`: four signed ASCII bytes in the `+000` format, measured in millimeters per second
+  * The complete payload is thirteen ASCII bytes with no separator. For example,
+    `087`, `+00.42`, and `-123` are transmitted as `087+00.42-123`.
+* **Control payload:** `Type = RDT_CONTROL_TYPE`, `Length = RDT_CONTROL_LENGTH`
+  * Layout: `<motor_command><headlight_command><speed_mm_s>`
+  * `speed_mm_s`: one binary byte in the range `0` through `200`.
 * **Handshake:**
   * The STM32 sends `RDT_STM_REQ` every `RDT_STM_REQUEST_PERIOD_MS`.
   * A handshake request uses `Type = RDT_HANDSHAKE_TYPE`, `Length = RDT_HANDSHAKE_LENGTH`,
@@ -97,8 +101,8 @@ Originally conceived as a university project, this repository represents a pursu
     * `RDT_CONTROL_TYPE` = `0x02`
     * `RDT_STATUS_TYPE` = `0x02`
     * `RDT_HANDSHAKE_TYPE` = `0x03`
-    * `RDT_CONTROL_LENGTH` = `0x01`
-    * `RDT_STATUS_LENGTH` = `0x08`
+    * `RDT_CONTROL_LENGTH` = `0x03`
+    * `RDT_STATUS_LENGTH` = `0x0D`
     * `RDT_HANDSHAKE_LENGTH` = `0x01`
   * **Handshake:**
     * `RDT_STM_REQ` = `0x60`

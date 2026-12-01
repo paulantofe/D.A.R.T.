@@ -22,6 +22,9 @@ volatile uint8_t current_motor_cmd = RDT_CONTROL_STOP;
 /** Current headlight control payload transmitted to the STM32. */
 volatile uint8_t current_headlight_cmd = RDT_CONTROL_HEADLIGHT_OFF;
 
+/** Current speed setpoint transmitted to the STM32, in millimeters per second. */
+volatile uint8_t current_speed_mm_s = RDT_CONTROL_MAX_SPEED_MM_S;
+
 /** Latest decoded battery voltage display value. */
 String battery_level = "N/A";
 

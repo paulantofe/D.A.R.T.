@@ -19,6 +19,7 @@ static AsyncWebSocket ws("/ws");
 static constexpr uint32_t STATUS_INTERVAL_MS = 300;
 static constexpr uint32_t WS_CLEANUP_MS      = 500;
 static constexpr uint32_t CLIENT_TIMEOUT_MS  = 1500;
+static constexpr size_t CONTROL_INPUT_LENGTH = 2;
 
 /* ------------------ Static Helper Functions ------------------ */
 
@@ -70,6 +71,7 @@ static uint32_t ClearActiveClient(void) {
     has_active_client = false;
     active_client_ip = IPAddress(0, 0, 0, 0);
     current_motor_cmd = RDT_CONTROL_FAILSAFE;
+    current_speed_mm_s = 0U;
     portEXIT_CRITICAL(&client_mux);
     return old_id;
 }
@@ -106,7 +108,7 @@ static void HandleWsMessage(AsyncWebSocketClient *client, const uint8_t *data, s
         return;
     }
 
-    if (len != RDT_CONTROL_LENGTH) {
+    if (len != CONTROL_INPUT_LENGTH) {
         SendWsError(client, 400, "Invalid Command");
         return;
     }
