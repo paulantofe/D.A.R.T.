@@ -95,6 +95,10 @@ HAL_StatusTypeDef F_ExitFailsafe(void) {
 void F_EnterSystemfault(void) {
 	fault_service.fault_state = F_State_Systemfault;
 	(void)F_SetLightingState(SS_State_Systemfault);
+
+	__disable_irq();
+	while (1) {
+	}
 }
 
 /* ------------------------------------------------- */

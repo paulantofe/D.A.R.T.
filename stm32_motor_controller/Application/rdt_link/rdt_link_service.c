@@ -334,9 +334,7 @@ static RDT_Result_t Link_CheckHandshakeTimeout(void) {
 		return RDT_RESULT_INVALID_FRAME;
 	}
 
-	if (state == SS_State_Boot) {
-		SS_RequestState(SS_State_Systemfault);
-	} else {
+	if (state != SS_State_Boot) {
 		SS_RequestState(SS_State_Failsafe);
 	}
 
@@ -493,7 +491,9 @@ RDT_Result_t Link_RxProcess(void) {
 			}
 		}
 
-			if (Link_HandleControl() != HAL_OK) {
+			const HAL_StatusTypeDef control_status = Link_HandleControl();
+
+			if (control_status != HAL_OK && control_status != HAL_BUSY) {
 				SS_RequestState(SS_State_Systemfault);
 				return RDT_RESULT_INVALID_FRAME;
 			}

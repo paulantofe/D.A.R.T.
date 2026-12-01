@@ -7,6 +7,7 @@
 
 #include "system_state_service.h"
 #include "fault_service.h"
+#include "lighting_service.h"
 
 /* ------------------ Static Helper Functions ------------------ */
 
@@ -40,12 +41,25 @@ static inline bool is_valid_state(const SS_State_t state) {
 	}
 }
 
+static void SS_RetryRequestedState(void) {
+	const uint32_t primask = __get_PRIMASK();
+
+	__disable_irq();
+	system_state_service.request_ss_change = true;
+	__set_PRIMASK(primask);
+}
+
 /* ------------------------------------------------------------- */
 
 
 /* ------------------ Public APIs Implementation ------------------ */
 
 HAL_StatusTypeDef SS_Init(void) {
+	if (F_Init() != HAL_OK) {
+		system_state_service.is_initialized = false;
+		return HAL_ERROR;
+	}
+
 	system_state_service.system_state = SS_State_Boot;
 	system_state_service.requested_state = SS_State_Boot;
 	system_state_service.sysfault_requested = false;
@@ -127,12 +141,17 @@ HAL_StatusTypeDef SS_Process(void) {
 
 	switch (requested_state) {
 	case SS_State_Boot:
+		if (LS_SetStateColor(SS_State_Boot) != HAL_OK) {
+			SS_RetryRequestedState();
+			return HAL_ERROR;
+		}
 		system_state_service.system_state = SS_State_Boot;
 		break;
 
 	case SS_State_Failsafe:
 		if (system_state_service.system_state != SS_State_Failsafe) {
 			if (F_EnterFailsafe() != HAL_OK) {
+				SS_RetryRequestedState();
 				return HAL_ERROR;
 			}
 		}
@@ -144,9 +163,14 @@ HAL_StatusTypeDef SS_Process(void) {
 	case SS_State_Idle:
 		if (system_state_service.was_in_failsafe) {
 			if (F_ExitFailsafe() != HAL_OK) {
+				SS_RetryRequestedState();
 				return HAL_ERROR;
 			}
 			system_state_service.was_in_failsafe = false;
+		} else if (system_state_service.system_state != SS_State_Idle
+				&& LS_SetStateColor(SS_State_Idle) != HAL_OK) {
+			SS_RetryRequestedState();
+			return HAL_ERROR;
 		}
 
 		system_state_service.system_state = SS_State_Idle;
@@ -154,6 +178,12 @@ HAL_StatusTypeDef SS_Process(void) {
 
 	case SS_State_Moving:
 		if (system_state_service.was_in_failsafe) {
+			return HAL_ERROR;
+		}
+
+		if (system_state_service.system_state != SS_State_Moving
+				&& LS_SetStateColor(SS_State_Moving) != HAL_OK) {
+			SS_RetryRequestedState();
 			return HAL_ERROR;
 		}
 
