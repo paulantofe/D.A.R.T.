@@ -1,3 +1,11 @@
+/**
+ * @file    rdt_link_service.c
+ * @brief   STM32 RDT transport and link-supervision implementation.
+ * @details Uses a byte-at-a-time UART receive interrupt as the producer for a
+ *          bounded ring buffer. The application super loop consumes that
+ *          buffer, parses shared RDT frames, and dispatches protocol services.
+ */
+
 #include "rdt_link_service.h"
 #include "board_peripherals.h"
 #include "system_state_service.h"
@@ -14,34 +22,37 @@ typedef enum {
 	LINK_STATE_HANDSHAKING = 0, LINK_STATE_OFFLINE, LINK_STATE_ONLINE
 } Link_State_t;
 
-#define LINK_RX_BUFFER_CAPACITY 128U
-#define LINK_RX_DRAIN_BUDGET    16U
-#define LINK_TX_CAPACITY        128U
+#define LINK_RX_BUFFER_CAPACITY 128U         /**< RX queue capacity; one slot is reserved. */
+#define LINK_RX_DRAIN_BUDGET    16U          /**< Maximum bytes consumed per super-loop call. */
+#define LINK_TX_CAPACITY        128U         /**< Persistent asynchronous TX buffer size. */
 
-static Link_State_t link_state;
-static RDT_Parser_t link_parser;
-static RDT_Frame_t link_rx_frame;
-static RDT_Frame_t link_tx_frame;
-static uint8_t tx_buffer[LINK_TX_CAPACITY];
-static volatile bool tx_busy = false;
-static volatile bool is_initialized;
-static uint8_t received_byte;
-static uint8_t rx_buffer[LINK_RX_BUFFER_CAPACITY];
-static volatile uint8_t rx_head;
-static volatile uint8_t rx_tail;
-static volatile bool rx_overflow;
-static volatile bool rx_arm_failure;
-static uint32_t last_frame_received;
-static uint32_t last_handshake_sent;
-static uint32_t handshake_started;
-static uint32_t last_status_sent;
-static uint8_t battery_percent;
-static int32_t rover_speed;
-static float rover_current_consumption;
-static uint8_t motor_cmd;
-static uint8_t headlight_cmd;
-static uint8_t speed_mm_s;
+static Link_State_t link_state;              /**< Current transport state. */
+static RDT_Parser_t link_parser;             /**< Shared RDT stream parser. */
+static RDT_Frame_t link_rx_frame;            /**< Parsed RX frame storage. */
+static RDT_Frame_t link_tx_frame;            /**< Pending TX frame storage. */
+static uint8_t tx_buffer[LINK_TX_CAPACITY];  /**< Persistent HAL TX storage. */
+static volatile bool tx_busy = false;        /**< True while HAL TX is active. */
+static volatile bool is_initialized;         /**< True after link init succeeds. */
+static uint8_t received_byte;                /**< One-byte HAL RX destination. */
+static uint8_t rx_buffer[LINK_RX_BUFFER_CAPACITY]; /**< ISR-to-loop byte queue. */
+static volatile uint8_t rx_head;             /**< ISR producer position. */
+static volatile uint8_t rx_tail;             /**< Super-loop consumer position. */
+static volatile bool rx_overflow;            /**< Queue overflow recovery flag. */
+static volatile bool rx_arm_failure;         /**< UART re-arm failure flag. */
+static uint32_t last_frame_received;         /**< Last valid control timestamp. */
+static uint32_t last_handshake_sent;         /**< Last transmitted STM request. */
+static uint32_t handshake_started;           /**< Current handshake start time. */
+static uint32_t last_status_sent;            /**< Last transmitted status time. */
+static uint8_t battery_percent;              /**< Last valid battery percentage. */
+static int32_t rover_speed;                  /**< Last valid measured speed. */
+static float rover_current_consumption;      /**< Last valid measured current. */
+static uint8_t motor_cmd;                    /**< Last decoded motor command. */
+static uint8_t headlight_cmd;                /**< Last decoded headlight command. */
+static uint8_t speed_mm_s;                   /**< Last decoded speed setpoint. */
 
+/**
+ * @brief Check whether a frame type is supported by this endpoint.
+ */
 static bool is_valid_type(uint8_t type) {
 	switch (type) {
 	case RDT_CONTROL_TYPE:
@@ -53,6 +64,10 @@ static bool is_valid_type(uint8_t type) {
 	}
 }
 
+/**
+ * @brief Push the HAL receive byte into the ISR-to-super-loop queue.
+ * @return true when queued, or false when the queue is full.
+ */
 static bool Link_RxBufferPush(void) {
 	const uint8_t next_head = (uint8_t) ((rx_head + 1U)
 			% LINK_RX_BUFFER_CAPACITY);
@@ -68,6 +83,11 @@ static bool Link_RxBufferPush(void) {
 	return true;
 }
 
+/**
+ * @brief Pop one byte from the ISR-to-super-loop receive queue.
+ * @param[out] byte Destination for the next queued byte.
+ * @return true when a byte was returned, or false when the queue is empty.
+ */
 static bool Link_RxBufferPop(uint8_t *byte) {
 	if (rx_tail == rx_head) {
 		return false;
@@ -79,6 +99,15 @@ static bool Link_RxBufferPop(uint8_t *byte) {
 	return true;
 }
 
+/**
+ * @brief Encode and start one asynchronous RDT frame transmission.
+ * @param[in] type RDT frame type.
+ * @param[in] data Exact frame payload.
+ * @param[in] length Payload length required by the frame type.
+ * @retval RDT_RESULT_OK Transmission started.
+ * @retval RDT_RESULT_BUSY UART transmission is already active.
+ * @retval RDT_RESULT_INVALID_FRAME Arguments or encoding are invalid.
+ */
 static RDT_Result_t Link_Transmit(uint8_t type, const uint8_t *data,
 		uint32_t length) {
 	RDT_Result_t result;
@@ -142,6 +171,9 @@ static RDT_Result_t Link_Transmit(uint8_t type, const uint8_t *data,
 	return RDT_RESULT_INVALID_FRAME;
 }
 
+/**
+ * @brief Send the next periodic STM32 handshake request when due.
+ */
 static RDT_Result_t Link_SendHandshakeRequest(void) {
 	const uint32_t now = HAL_GetTick();
 
@@ -161,6 +193,10 @@ static RDT_Result_t Link_SendHandshakeRequest(void) {
 	return RDT_RESULT_IN_PROGRESS;
 }
 
+/**
+ * @brief Build and transmit the latest cached sensor status values.
+ * @details Read failures preserve the previous valid values.
+ */
 static RDT_Result_t Link_HandleStatus(void) {
 	const uint32_t now = HAL_GetTick();
 	RDT_Result_t result;
@@ -196,6 +232,12 @@ static RDT_Result_t Link_HandleStatus(void) {
 	return result;
 }
 
+/**
+ * @brief Apply one decoded control command to the rover services.
+ * @details Motor commands update direction and speed, state commands update
+ *          the system state, and headlight commands update the WS service.
+ *          A failsafe command also restarts the link handshake.
+ */
 static HAL_StatusTypeDef Link_HandleControl(void) {
 	M_Direction_t direction;
 
@@ -285,6 +327,9 @@ static HAL_StatusTypeDef Link_HandleControl(void) {
 	return HAL_ERROR;
 }
 
+/**
+ * @brief Reset the parser and receive-frame storage after a stream failure.
+ */
 static void Link_ResetRxFrame(void) {
 	RDT_Parser_Init(&link_parser);
 	link_rx_frame.crc = 0U;
@@ -295,6 +340,9 @@ static void Link_ResetRxFrame(void) {
 	}
 }
 
+/**
+ * @brief Clear transmit-frame storage and reset TX scheduling state.
+ */
 static void Link_ResetTxFrame(void) {
 	link_tx_frame.crc = 0U;
 	link_tx_frame.length = 0U;
@@ -310,10 +358,16 @@ static void Link_ResetTxFrame(void) {
 	last_status_sent = 0;
 }
 
+/**
+ * @brief Refresh the control watchdog after a valid control frame.
+ */
 static void Link_RecordValidControl(void) {
 	last_frame_received = HAL_GetTick();
 }
 
+/**
+ * @brief Enter failsafe and restart handshake after control timeout.
+ */
 static void Link_CheckControlTimeout(void) {
 	const uint32_t now = HAL_GetTick();
 
@@ -326,6 +380,9 @@ static void Link_CheckControlTimeout(void) {
 	}
 }
 
+/**
+ * @brief Supervise the current handshake attempt and restart it on timeout.
+ */
 static RDT_Result_t Link_CheckHandshakeTimeout(void) {
 	SS_State_t state;
 	const uint32_t now = HAL_GetTick();
@@ -342,11 +399,15 @@ static RDT_Result_t Link_CheckHandshakeTimeout(void) {
 		SS_RequestState(SS_State_Failsafe);
 	}
 
+	link_state = LINK_STATE_OFFLINE;
 	handshake_started = now;
 	last_handshake_sent = now - RDT_STM_REQUEST_PERIOD_MS;
 	return RDT_RESULT_INVALID_FRAME;
 }
 
+/**
+ * @brief Validate an ESP32 handshake response and enter online state.
+ */
 static bool Link_HandleHandshakeResponse(void) {
 	if (link_rx_frame.length != RDT_HANDSHAKE_LENGTH
 			|| link_rx_frame.payload[0] != RDT_ESP_OK) {
