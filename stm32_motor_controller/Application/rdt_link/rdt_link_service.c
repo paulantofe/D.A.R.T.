@@ -292,10 +292,6 @@ static HAL_StatusTypeDef Link_HandleControl(void) {
 			return HAL_ERROR;
 		}
 		SS_RequestState(SS_State_Failsafe);
-		link_state = LINK_STATE_HANDSHAKING;
-		handshake_started = HAL_GetTick();
-		last_handshake_sent = handshake_started
-				- RDT_STM_REQUEST_PERIOD_MS;
 		return HAL_OK;
 
 	default:
