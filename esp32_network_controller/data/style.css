@@ -530,6 +530,53 @@ p {
   font-size: 9px;
 }
 
+.speed-control {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 13px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.speed-control .speed-btn {
+  width: 32px;
+  height: 32px;
+  aspect-ratio: auto;
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.speed-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.current-speed-value {
+  min-width: 0;
+  color: var(--mint-bright);
+  font-size: 12px;
+  letter-spacing: 0.8px;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 #cmd-status {
   color: var(--mint-bright);
   font-size: 12px;

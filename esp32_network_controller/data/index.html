@@ -76,7 +76,19 @@
               <strong id="cmd-status">N/A</strong>
             </div>
 
-            <p class="control-footnote">Press Keys or Click to Drive</p>
+            <div class="speed-control" aria-label="Target speed control">
+              <button id="btn-speed-decrease" class="ctrl-btn speed-btn" type="button" aria-label="Decrease target speed">
+                <svg class="speed-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+              <strong id="current-speed-value" class="current-speed-value">0 mm/s</strong>
+              <button id="btn-speed-increase" class="ctrl-btn speed-btn" type="button" aria-label="Increase target speed">
+                <svg class="speed-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+            </div>
           </section>
 
           <section class="panel telemetry-panel" aria-labelledby="telemetry-title">
