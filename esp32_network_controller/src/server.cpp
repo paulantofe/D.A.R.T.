@@ -20,6 +20,9 @@ static constexpr uint32_t STATUS_INTERVAL_MS = 300;
 static constexpr uint32_t WS_CLEANUP_MS      = 500;
 static constexpr uint32_t CLIENT_TIMEOUT_MS  = 1500;
 static constexpr size_t CONTROL_INPUT_LENGTH = 2;
+static constexpr char SPEED_MESSAGE_PREFIX   = 'V';
+static constexpr size_t SPEED_MESSAGE_MIN_LENGTH = 2;
+static constexpr size_t SPEED_MESSAGE_MAX_LENGTH = 4;
 
 /* ------------------ Static Helper Functions ------------------ */
 
@@ -41,6 +44,36 @@ static uint8_t Control_FromCommand(char command) {
         case 'f': return RDT_CONTROL_HEADLIGHT_OFF;
         default:  return 0U;
     }
+}
+
+static bool ParseSpeedMessage(
+    const uint8_t *data,
+    size_t len,
+    uint8_t *speed_mm_s
+) {
+    if (data == nullptr || speed_mm_s == nullptr ||
+        len < SPEED_MESSAGE_MIN_LENGTH ||
+        len > SPEED_MESSAGE_MAX_LENGTH ||
+        data[0] != SPEED_MESSAGE_PREFIX) {
+        return false;
+    }
+
+    uint16_t parsed_speed = 0U;
+    for (size_t i = 1U; i < len; ++i) {
+        if (data[i] < '0' || data[i] > '9') {
+            return false;
+        }
+
+        parsed_speed = static_cast<uint16_t>(
+            parsed_speed * 10U + (data[i] - '0')
+        );
+        if (parsed_speed > RDT_CONTROL_MAX_SPEED_MM_S) {
+            return false;
+        }
+    }
+
+    *speed_mm_s = static_cast<uint8_t>(parsed_speed);
+    return true;
 }
 
 /* ------------------------------------------------------------- */
@@ -105,6 +138,34 @@ static void HandleWsMessage(AsyncWebSocketClient *client, const uint8_t *data, s
             last_client_activity_ms = millis();
         }
         portEXIT_CRITICAL(&client_mux);
+        return;
+    }
+
+    if (len > 0U && data[0] == SPEED_MESSAGE_PREFIX) {
+        uint8_t speed_mm_s = 0U;
+
+        if (link_state != Link_State_t::LINK_ONLINE) {
+            SendWsError(client, 503, "Service Unavailable");
+            return;
+        }
+
+        if (!ParseSpeedMessage(data, len, &speed_mm_s)) {
+            SendWsError(client, 400, "Invalid Speed");
+            return;
+        }
+
+        bool authorized = false;
+        portENTER_CRITICAL(&client_mux);
+        if (active_client_id == client_id) {
+            current_speed_mm_s = speed_mm_s;
+            last_client_activity_ms = millis();
+            authorized = true;
+        }
+        portEXIT_CRITICAL(&client_mux);
+
+        if (!authorized) {
+            client->close(4003, "Rover is busy");
+        }
         return;
     }
 
