@@ -26,6 +26,8 @@
  */
 HAL_StatusTypeDef P_Init(void);
 
+HAL_StatusTypeDef P_Process(void);
+
 /**
  * @brief Read the voltage across the INA219 shunt resistor.
  * @param[out] shunt_voltage Destination for the shunt voltage in millivolts.
@@ -65,20 +67,6 @@ HAL_StatusTypeDef P_ReadCurrent_A(float *current);
  * @retval HAL_TIMEOUT  INA219 communication timed out.
  */
 HAL_StatusTypeDef P_ReadPower_W(float *power);
-
-/**
- * @brief Check the battery voltage against the configured safety threshold.
- * @details The check is rate-limited internally. When the measured voltage
- *          remains at or below the threshold for the configured debounce
- *          interval, a system-fault state is requested.
- * @retval HAL_OK       Voltage is acceptable or the check interval has not elapsed.
- * @retval HAL_ERROR    Service is uninitialized or the state request failed.
- * @retval HAL_BUSY     I2C peripheral is currently busy.
- * @retval HAL_TIMEOUT  INA219 communication timed out.
- * @note    Call this API periodically from the application super loop.
- *          Call @ref SS_Process separately to apply the requested state.
- */
-HAL_StatusTypeDef P_CheckBatteryVoltage(void);
 
 /**
  * @brief Estimate the battery charge percentage from bus voltage.

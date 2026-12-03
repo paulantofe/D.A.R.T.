@@ -104,43 +104,6 @@ HAL_StatusTypeDef P_ReadPower_W(float *power) {
 	return INA_ReadPower_W(&hina, power);
 }
 
-HAL_StatusTypeDef P_CheckBatteryVoltage(void) {
-	HAL_StatusTypeDef status;
-	uint32_t now;
-
-	if (!is_initialized) {
-		return HAL_ERROR;
-	}
-
-	now = HAL_GetTick();
-	if ((now - last_battery_check) < P_CHECK_PERIOD_MS) {
-		return HAL_OK;
-	}
-
-	last_battery_check = now;
-
-	float voltage_reading = 0.0f;
-
-	status = INA_ReadBusVoltage_V(&hina, &voltage_reading);
-
-	if (status != HAL_OK) {
-		return status;
-	}
-
-	if (voltage_reading <= P_LI_ION_THRESHOLD_V) {
-		if (!under_threshold_active) {
-			under_threshold_active = true;
-			time_under_threshold = now;
-		} else if (now - time_under_threshold >= P_MAX_TIME_UNDER_THRESHOLD_MS) {
-			return SS_RequestState(SS_State_Systemfault);
-		}
-	} else {
-		under_threshold_active = false;
-		time_under_threshold = 0U;
-	}
-
-	return HAL_OK;
-}
 
 HAL_StatusTypeDef P_ReadBatteryPercent(float *percent) {
 	HAL_StatusTypeDef status;
