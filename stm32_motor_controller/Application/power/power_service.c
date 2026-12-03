@@ -16,11 +16,17 @@
 
 #define P_LI_ION_THRESHOLD_V          6.0f       /**< Battery minimum voltage threshold */
 #define P_LI_ION_FULL_V               8.4f       /**< Battery voltage when fully charged */
-#define P_CHECK_PERIOD_MS             500U       /**< Period of voltage sampling */
+#define P_VOLTAGE_RANGE               (P_LI_ION_FULL_V - P_LI_ION_THRESHOLD_V)
+#define P_VOLTAGE_SAMPLE_PERIOD_MS    500U       /**< Period of voltage sampling */
 #define P_MAX_TIME_UNDER_THRESHOLD_MS 2000U      /**< Maximum allowed time for voltage to be under threshold */
-#define P_PERCENT_FILTER_ALPHA_UP     0.20f      /**< EMA alpha for rising voltage */
-#define P_PERCENT_FILTER_ALPHA_DOWN   0.05f      /**< EMA alpha for falling voltage */
+#define P_VOLTAGE_FILTER_ALPHA        0.20f      /**< EMA alpha for rising voltage */
+#define P_VOLTAGE_WINDOW_SIZE         10U
 
+static float window_voltages[P_VOLTAGE_WINDOW_SIZE];
+static uint32_t write_index;
+static volatile uint32_t sample_count;
+static volatile float window_sum;
+static volatile uint8_t battery_percent;
 static INA_Handle_t hina;                        /**< Internal INA219 driver instance */
 static bool is_initialized = false;              /**< True after successful initialization */
 static uint32_t last_battery_check = 0U;         /**< Time stamp of last voltage sample*/
@@ -28,6 +34,40 @@ static bool filter_active = false;               /**< True after filter is activ
 static float previous_filtered_value = 0.0f;     /**< Last filtered voltage */
 static bool under_threshold_active = false;      /**< True when voltage sample is under threshold */
 static uint32_t time_under_threshold = 0U;       /**< Time with voltage under threshold */
+
+static void P_FilterRawVoltage(float raw_voltage) {
+	float filtered_voltage = 0.0f;
+
+	if (sample_count < P_VOLTAGE_WINDOW_SIZE) {
+		window_voltages[sample_count++] = raw_voltage;
+		window_sum += raw_voltage;
+		filtered_voltage = window_sum / sample_count;
+	} else {
+		window_sum -= window_voltages[write_index];
+		window_voltages[write_index] = raw_voltage;
+		window_sum += raw_voltage;
+		write_index = (uint8_t) ((write_index + 1U) % P_VOLTAGE_WINDOW_SIZE);
+		filtered_voltage = window_sum / P_VOLTAGE_WINDOW_SIZE;
+	}
+
+   if (!filter_active) {
+	   filter_active = true;
+	   previous_filtered_value = filtered_voltage;
+   } else {
+		previous_filtered_value += P_VOLTAGE_FILTER_ALPHA
+				* (filtered_voltage - previous_filtered_value);
+		filtered_voltage = previous_filtered_value;
+   }
+
+   if (filtered_voltage <= P_LI_ION_THRESHOLD_V) {
+	   battery_percent = 0U;
+   } else if (filtered_voltage >= P_LI_ION_FULL_V) {
+	   battery_percent = 100U;
+   } else {
+		battery_percent = (uint8_t) (((filtered_voltage - P_LI_ION_THRESHOLD_V)
+				/ P_VOLTAGE_RANGE) * 100.0f + 0.5f);
+   }
+}
 
 /* ---------------------------------------------------------------- */
 
@@ -59,6 +99,13 @@ HAL_StatusTypeDef P_Init(void) {
 	previous_filtered_value = 0.0f;
 	time_under_threshold = 0U;
 	under_threshold_active = false;
+	battery_percent = 0U;
+	for (uint8_t i = 0U; i < P_VOLTAGE_WINDOW_SIZE; ++i) {
+		window_voltages[i] = 0.0f;
+	}
+	write_index = 0U;
+	sample_count = 0U;
+	window_sum = 0.0f;
 
 	status = INA_Init(&hina);
 	if (status != HAL_OK) {
