@@ -26,6 +26,18 @@
  */
 HAL_StatusTypeDef P_Init(void);
 
+/**
+ * @brief Process periodic power-monitoring tasks.
+ * @details Samples the INA219 bus voltage when the configured sample period
+ *          has elapsed, updates the moving-window and EMA voltage filters,
+ *          refreshes the cached battery percentage, and checks for a
+ *          sustained below-threshold battery voltage.
+ * @retval HAL_OK       No scheduled sample was due, or processing succeeded.
+ * @retval HAL_ERROR    Service is uninitialized or a battery-state request failed.
+ * @retval HAL_BUSY     I2C peripheral is currently busy.
+ * @retval HAL_TIMEOUT  INA219 communication timed out.
+ * @note    Call this API periodically from the application super loop.
+ */
 HAL_StatusTypeDef P_Process(void);
 
 /**
@@ -69,16 +81,14 @@ HAL_StatusTypeDef P_ReadCurrent_A(float *current);
 HAL_StatusTypeDef P_ReadPower_W(float *power);
 
 /**
- * @brief Estimate the battery charge percentage from bus voltage.
- * @param[out] percent Destination for the estimated percentage in the range
- *                     0.0 to 100.0.
- * @retval HAL_OK       Estimate calculated successfully.
+ * @brief Read the cached battery charge percentage.
+ * @param[out] percent Destination for the latest estimated percentage in the
+ *                     range 0.0 to 100.0.
+ * @retval HAL_OK       Cached percentage returned successfully.
  * @retval HAL_ERROR    Service is uninitialized or the argument is invalid.
- * @retval HAL_BUSY     I2C peripheral is currently busy.
- * @retval HAL_TIMEOUT  INA219 communication timed out.
- * @note    This is a filtered, linear voltage-based estimate for the
- *          configured battery range, not a coulomb-counted state-of-charge
- *          measurement.
+ * @note    The value is updated by @ref P_Process. It is a filtered, linear
+ *          voltage-based approximation for the configured battery range, not
+ *          a coulomb-counted state-of-charge measurement.
  */
 HAL_StatusTypeDef P_ReadBatteryPercent(float *percent);
 

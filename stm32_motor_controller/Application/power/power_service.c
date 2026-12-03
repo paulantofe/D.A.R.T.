@@ -17,24 +17,34 @@
 #define P_LI_ION_THRESHOLD_V          6.0f       /**< Battery minimum voltage threshold */
 #define P_LI_ION_FULL_V               8.4f       /**< Battery voltage when fully charged */
 #define P_VOLTAGE_RANGE               (P_LI_ION_FULL_V - P_LI_ION_THRESHOLD_V)
-#define P_VOLTAGE_SAMPLE_PERIOD_MS    500U       /**< Period of voltage sampling */
-#define P_MAX_TIME_UNDER_THRESHOLD_MS 2000U      /**< Maximum allowed time for voltage to be under threshold */
-#define P_VOLTAGE_FILTER_ALPHA        0.20f      /**< EMA alpha for rising voltage */
-#define P_VOLTAGE_WINDOW_SIZE         10U
+#define P_VOLTAGE_SAMPLE_PERIOD_MS    500U       /**< Period between voltage samples */
+#define P_MAX_TIME_UNDER_THRESHOLD_MS 2000U      /**< Required low-voltage duration */
+#define P_VOLTAGE_FILTER_ALPHA        0.20f      /**< EMA smoothing coefficient */
+#define P_VOLTAGE_WINDOW_SIZE         10U        /**< Moving-average sample count */
 
-static float window_voltages[P_VOLTAGE_WINDOW_SIZE];
-static uint32_t write_index;
-static volatile uint32_t sample_count;
-static volatile float window_sum;
-static volatile uint8_t battery_percent;
+/* Filter state and cached output owned exclusively by the power service. */
+static float window_voltages[P_VOLTAGE_WINDOW_SIZE]; /**< Sampled raw voltages ring buffer */
+static uint32_t write_index;                     /**< Next ring-buffer slot to replace */
+static volatile uint32_t sample_count;           /**< Number of valid window samples */
+static volatile float window_sum;                /**< Sum of valid window samples */
+static volatile uint8_t battery_percent;         /**< Latest cached percentage */
 static INA_Handle_t hina;                        /**< Internal INA219 driver instance */
 static bool is_initialized = false;              /**< True after successful initialization */
-static uint32_t last_battery_check = 0U;         /**< Time stamp of last voltage sample*/
+static uint32_t last_battery_check = 0U;         /**< Timestamp of the last sample */
 static bool filter_active = false;               /**< True after filter is activated */
 static float previous_filtered_value = 0.0f;     /**< Last filtered voltage */
 static bool under_threshold_active = false;      /**< True when voltage sample is under threshold */
 static uint32_t time_under_threshold = 0U;       /**< Time with voltage under threshold */
 
+/**
+ * @brief Add a raw voltage sample to the filters and update the percentage.
+ * @param[in] raw_voltage Latest INA219 bus-voltage sample in volts.
+ * @details Uses a moving-window average followed by an exponential moving
+ *          average. During startup, the average uses only samples collected
+ *          so far. The resulting voltage is converted to a bounded percentage.
+ * @note    The percentage conversion is a linear approximation between the
+ *          configured minimum and full battery voltages.
+ */
 static void P_FilterRawVoltage(float raw_voltage) {
 	float filtered_voltage = 0.0f;
 
@@ -69,6 +79,15 @@ static void P_FilterRawVoltage(float raw_voltage) {
    }
 }
 
+/**
+ * @brief Check for a sustained battery voltage below the safety threshold.
+ * @param[in] raw_voltage Latest INA219 bus-voltage sample in volts.
+ * @retval HAL_OK       Voltage is acceptable or the debounce period continues.
+ * @retval HAL_ERROR    The system-fault state request failed.
+ * @note    A single low sample starts the debounce timer. A healthy sample
+ *          resets it. The raw sample is used intentionally so filtering does
+ *          not delay the safety response.
+ */
 static HAL_StatusTypeDef P_CheckBatteryLevel(float raw_voltage) {
 	if (raw_voltage > P_LI_ION_THRESHOLD_V) {
 		under_threshold_active = false;
