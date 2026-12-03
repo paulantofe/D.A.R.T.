@@ -28,12 +28,12 @@ static float last_filtered_speed;             /**< Last EMA-filtered signed rove
 #define M_MAX_LINEAR_SPEED_MM_S        200.0f /**< Maximum requested wheel speed. */
 #define M_MAX_DIFFERENCE_MM_S          40.0f  /**< Difference above which reversal is delayed. */
 #define M_REST_SPEED_THRESHOLD_MM_S    5.0f   /**< Maximum measured speed considered stopped. */
-#define M_SPEED_WINDOW_SIZE            10U
+#define M_SPEED_WINDOW_SIZE            10U   /**< Dashboard moving-average sample count. */
 
 static float window_speeds[M_SPEED_WINDOW_SIZE];
-static uint32_t write_index;
-static volatile uint32_t sample_count;
-static volatile float window_sum;
+static uint32_t write_index;                  /**< Next ring-buffer slot to replace. */
+static volatile uint32_t sample_count;        /**< Number of valid speed samples. */
+static volatile float window_sum;              /**< Sum of valid speed samples. */
 
 /**
  * @brief Check whether a direction enum value is supported.
@@ -219,6 +219,13 @@ static bool M_MotorsAtRest(void) {
 			<= M_REST_SPEED_THRESHOLD_MM_S;
 }
 
+/**
+ * @brief Add one measured rover-speed sample to the moving-average window.
+ * @param[in] raw_speed Latest signed linear speed in millimeters per second.
+ * @details Maintains a fixed-size ring buffer and running sum so the
+ *          dashboard average can be calculated without rescanning the window.
+ *          During startup, the average uses only the samples collected so far.
+ */
 static void M_AddSpeedSample(float raw_speed) {
 	if (sample_count < M_SPEED_WINDOW_SIZE) {
 		++sample_count;
