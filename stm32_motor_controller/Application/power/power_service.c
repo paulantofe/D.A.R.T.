@@ -136,7 +136,36 @@ HAL_StatusTypeDef P_Init(void) {
 	}
 
 	is_initialized = true;
-	last_battery_check = HAL_GetTick() - P_CHECK_PERIOD_MS;
+	last_battery_check = 0U;
+
+	return HAL_OK;
+}
+
+HAL_StatusTypeDef P_Process(void) {
+	if (!is_initialized) {
+		return HAL_ERROR;
+	}
+
+	uint32_t now = HAL_GetTick();
+
+	if (now - last_battery_check >= P_VOLTAGE_SAMPLE_PERIOD_MS) {
+		HAL_StatusTypeDef status;
+		float raw_voltage = 0.0f;
+
+		status = P_ReadBusVoltage_V(&raw_voltage);
+		if (status != HAL_OK) {
+			return status;
+		}
+
+		last_battery_check = now;
+
+		P_FilterRawVoltage(raw_voltage);
+
+		status = P_CheckBatteryLevel(raw_voltage);
+		if (status != HAL_OK) {
+			return status;
+		}
+	}
 
 	return HAL_OK;
 }
@@ -173,46 +202,12 @@ HAL_StatusTypeDef P_ReadPower_W(float *power) {
 	return INA_ReadPower_W(&hina, power);
 }
 
-
 HAL_StatusTypeDef P_ReadBatteryPercent(float *percent) {
-	HAL_StatusTypeDef status;
-	float voltage_range;
-	float new_percent;
-	float filter_alpha;
-
 	if (!is_initialized || percent == NULL) {
 		return HAL_ERROR;
 	}
 
-	float voltage_reading = 0.0f;
-
-	status = INA_ReadBusVoltage_V(&hina, &voltage_reading);
-	if (status != HAL_OK) {
-		return status;
-	}
-
-	voltage_range = P_LI_ION_FULL_V - P_LI_ION_THRESHOLD_V;
-	if (voltage_reading <= P_LI_ION_THRESHOLD_V) {
-		new_percent = 0.0f;
-	} else if (voltage_reading >= P_LI_ION_FULL_V) {
-		new_percent = 100.0f;
-	} else {
-		new_percent = ((voltage_reading - P_LI_ION_THRESHOLD_V)
-				/ voltage_range) * 100.0f;
-	}
-
-	if (!filter_active) {
-		filter_active = true;
-		previous_filtered_value = new_percent;
-	} else {
-		filter_alpha = (new_percent > previous_filtered_value) ?
-				P_PERCENT_FILTER_ALPHA_UP :
-				P_PERCENT_FILTER_ALPHA_DOWN;
-		previous_filtered_value +=
-			filter_alpha * (new_percent - previous_filtered_value);
-	}
-
-	*percent = previous_filtered_value;
+	*percent = battery_percent;
 
 	return HAL_OK;
 }
