@@ -1,283 +1,265 @@
 # D.A.R.T. Rover
 **Dual Architecture Rover Technology**
 
-Current Project Status: *in progress*
+D.A.R.T. is a dual-MCU, 2WD rover prototype designed for real-time teleoperation. The ESP32-CAM provides the network-facing browser interface and live camera stream, while an STM32F407 performs deterministic motion control, hardware safety handling, and sensor processing.
 
-The *D.A.R.T. Rover* is a **Dual-MCU robotic 2WD vehicle** designed for real-time teleoperation. It bridges the gap between embedded hardware engineering and web technologies, providing a **video-game-like experience** through live first-person view streaming and low-latency WASD keyboard controls directly from a web browser.
+The project combines embedded firmware, a web server and browser dashboard, a framed inter-MCU protocol, and a modular service architecture intended to support reliable rover operation and low-friction feature growth.
 
-## Project Goal
+## Features
 
-Originally conceived as a university project, this repository represents a pursuit of professional engineering standards. The main objective is to **design**, **document** and **implement** a robust, production-grade, prototype by focusing on:
-* **Advanced Embedded Architecture:** Implementing a Master-Slave dual-microcontroller system (ESP32-CAM and STM32F407G-DISC1) to decouple high-bandwidth networks from deterministic hardware control.
-* **Mechanical & CAD Design:** Developing a fully custom 3D-printed chassis and body work using Fusion 360.
-* **Software Best Practices:** Writing modular C/C++ firmware and JavaScript web clients, complemented by UML documentation and proper Git version control.
+- ESP32-CAM web dashboard served from LittleFS.
+- Live MJPEG camera stream on a dedicated HTTP server.
+- mDNS rover discovery at `http://dart.local`.
+- WASD and pointer-based rover control.
+- Single-client control ownership.
+- Target-speed controls from `0` to `200 mm/s` in `10 mm/s` steps.
+- Arrow Up/Down target-speed shortcuts; movement remains WASD-only.
+- Headlight control.
+- ESP32-to-STM32 UART transport using the shared Rover Data Transport (RDT) protocol.
+- STM32 differential-drive motion service with encoder feedback and PID motor control.
+- Link, browser, and control watchdogs with failsafe behavior.
+- INA219-based power monitoring with filtered battery percentage estimation and undervoltage fault logic.
+- WS2812 LEDs for system-state indication and rover headlights.
+- Lightweight, custom-developed drivers for DC motors, encoders, the INA219, and WS2812 LEDs.
+- 3D-printed, custom-designed rover chassis.
 
-## Key Features
+## System architecture
 
-* **Dual-MCU Architecture:** ESP32-CAM (Network & Video) + STM32F407G-DISC1 (Real-time Motor Control) providing minimal latency and fine control over speed.
-* **Defensive Web Client:** First-key-wins handling for opposing inputs on the same axis. A second held key is remembered and takes over when the first key is released (e.g. hold 'W', then 'S', then release 'W' to switch to 'S').
-* **Heartbeat Failsafe:** Real-time connection monitoring that forces motors to halt upon signal loss.
-* **Security**: Only one driver at a time is permitted, and the driver is automatically disconnected after 2.5 seconds without a request (`GET /status` or `POST /control`).
-* **mDNS Discovery:** Plug-and-play network access via `http://dart.local`, eliminating the need for hardcoded IPs or Serial Monitor debugging.
-* **Magnetic Quick-Release Bodywork:** Custom 3D-printed shell secured with neodymium magnets for instant hardware access and LED diagnostics
-
-## **R.D.T.** Serial Protocol
-*Rover Data Transport*
-
-* **Physical bus:** UART, 115200 baud, 8N1, no hardware flow control
-* **Link:** ESP32-CAM <-> STM32F407G-DISC1
-* **Data frame:** `Start | Type | Length | Payload | CRC-8`
-  * `Start`: one byte with the fixed value `0xAA`
-  * `Type`: one byte; `0x01` = control, `0x02` = status, `0x03` = handshake
-  * `Length`: one byte containing the payload length in bytes (counts unescaped bytes)
-  * `Payload`: `0` to `255` bytes of message data
-  * `CRC-8`: calculated over `Type | Length | Payload`
-    * Polynomial: `0x07`
-    * Initial value: `0x00`
-    * Input and output reflection: none
-    * Final XOR value: `0x00`
-    * One-byte CRC calculated using the MSB-first algorithm
-    * Calculated before escaping and validated after unescaping
-* **Status payload:** `Type = RDT_STATUS_TYPE`, `Length = RDT_STATUS_LENGTH`
-  * Layout: `<battery_percent><current><speed>`
-  * `battery_percent`: three ASCII digits in the `000` through `100` range
-  * `current`: six signed ASCII bytes in the `+00.00` format, measured in amperes
-  * `speed`: four signed ASCII bytes in the `+000` format, measured in millimeters per second
-  * The complete payload is thirteen ASCII bytes with no separator. For example,
-    `087`, `+00.42`, and `-123` are transmitted as `087+00.42-123`.
-* **Control payload:** `Type = RDT_CONTROL_TYPE`, `Length = RDT_CONTROL_LENGTH`
-  * Layout: `<motor_command><headlight_command><speed_mm_s>`
-  * `speed_mm_s`: one binary byte in the range `0` through `200`.
-* **Handshake:**
-  * The STM32 sends `RDT_STM_REQ` every `RDT_STM_REQUEST_PERIOD_MS`.
-  * A handshake request uses `Type = RDT_HANDSHAKE_TYPE`, `Length = RDT_HANDSHAKE_LENGTH`,
-    and `Payload = RDT_STM_REQ`.
-  * After the first valid request, the ESP32 starts the request counter.
-  * Each subsequent valid request must arrive within `RDT_REQUEST_INTERVAL_TIMEOUT_MS`
-    of the previous valid request.
-  * If the timeout expires, the request counter resets and the next valid
-    request starts a new handshake attempt.
-  * A request is valid only when its complete frame passes CRC validation;
-    invalid requests do not increment the counter.
-  * After `RDT_REQUIRED_VALID_REQUESTS` consecutive valid requests, the ESP32
-    responds with a frame using `Type = RDT_HANDSHAKE_TYPE`,
-    `Length = RDT_HANDSHAKE_LENGTH`, and `Payload = RDT_ESP_OK`.
-  * The STM32 transitions to `Online` after receiving a valid `RDT_ESP_OK`
-    frame.
-  * The handshake must be established within `RDT_HANDSHAKE_TIMEOUT_MS`, or
-    systems enter `SystemFault` at `Boot State`, or `Failsafe` at `Idle State`
-    / `Moving State`.
-  * Handshake timeout timer starts when boot/recovery begins.
-  * Runtime recovery uses the same handshake procedure.
-* **Runtime monitoring:**
-  * The ESP32 sends the current control payload every `RDT_ESP_CONTROL_PERIOD_MS`.
-  * The STM32 refreshes its control watchdog only after receiving a complete,
-    valid control frame.
-  * If no valid control frame arrives within `RDT_STM_CONTROL_TIMEOUT_MS`, the
-    STM32 stops the motors and enters `Failsafe`.
-  * After a runtime watchdog timeout, recovery from `Failsafe` uses the same
-    handshake procedure.
-  * The STM32 sends a status frame every `RDT_STM_STATUS_PERIOD_MS`.
-  * The ESP32 refreshes its status watchdog only after receiving a complete,
-    valid status frame.
-  * If no valid status frame arrives within `RDT_ESP_STATUS_TIMEOUT_MS`, the
-    ESP32 enters `Failsafe`.
-  * The browser sends `GET /status` every `RDT_BROWSER_REQUEST_PERIOD_MS`.
-  * Only `GET /status` refreshes the browser watchdog. `POST /control` does not.
-  * If no `GET /status` arrives within `RDT_BROWSER_TIMEOUT_MS`, the ESP32
-    considers the driver disconnected, sends `RDT_CONTROL_FAILSAFE`, and stops
-    sending movement commands.
-* **CRC Failure:** The receiver discards the complete frame and does not apply its payload or request a retry.
-* **Escaping:** Applied to every byte after `Start`, including `Type`, `Length`, `Payload` and `CRC-8`.
-  * `0x7D 0xAA` represents byte `0xAA`
-  * `0x7D 0x7D` represents byte `0x7D`
-  * All other bytes pass through unchanged
-* **Constants:**
-  * **Frame:**
-    * `RDT_START_BYTE` = `0xAA`
-    * `RDT_ESCAPE_BYTE` = `0x7D`
-    * `RDT_CRC8_POLYNOMIAL` = `0x07`
-  * **Message types and lengths:**
-    * `RDT_CONTROL_TYPE` = `0x02`
-    * `RDT_STATUS_TYPE` = `0x02`
-    * `RDT_HANDSHAKE_TYPE` = `0x03`
-    * `RDT_CONTROL_LENGTH` = `0x03`
-    * `RDT_STATUS_LENGTH` = `0x0D`
-    * `RDT_HANDSHAKE_LENGTH` = `0x01`
-  * **Handshake:**
-    * `RDT_STM_REQ` = `0x60`
-    * `RDT_ESP_OK` = `0x61`
-    * `RDT_REQUIRED_VALID_REQUESTS` = `3U`
-    * `RDT_STM_REQUEST_PERIOD_MS` = `50U`
-    * `RDT_REQUEST_INTERVAL_TIMEOUT_MS` = `100U`
-    * `RDT_HANDSHAKE_TIMEOUT_MS` = `1000U`
-  * **Watchdogs:**
-    * `RDT_ESP_CONTROL_PERIOD_MS` = `50U`
-    * `RDT_STM_CONTROL_TIMEOUT_MS` = `200U`
-    * `RDT_STM_STATUS_PERIOD_MS` = `500U`
-    * `RDT_ESP_STATUS_TIMEOUT_MS` = `1500U`
-    * `RDT_BROWSER_REQUEST_PERIOD_MS` = `500U`
-    * `RDT_BROWSER_TIMEOUT_MS` = `1500U`
-  * **Control payloads:**
-    * `RDT_CONTROL_FORWARD` = `0x80`
-    * `RDT_CONTROL_FORWARD_LEFT` = `0x81`
-    * `RDT_CONTROL_LEFT` = `0x82`
-    * `RDT_CONTROL_BACKWARD_LEFT` = `0x83`
-    * `RDT_CONTROL_BACKWARD` = `0x84`
-    * `RDT_CONTROL_BACKWARD_RIGHT` = `0x85`
-    * `RDT_CONTROL_RIGHT` = `0x86`
-    * `RDT_CONTROL_FORWARD_RIGHT` = `0x87`
-    * `RDT_CONTROL_STOP` = `0x88`
-    * `RDT_CONTROL_SYSTEM_FAULT` = `0x91`
-    * `RDT_CONTROL_FAILSAFE` = `0x92`
-    * `RDT_CONTROL_HEADLIGHT_ON` = `0x93`
-    * `RDT_CONTROL_HEADLIGHT_OFF` = `ox93`
-
-
-## Architecture Diagram
 ```mermaid
 flowchart LR
-    BAT[7.4V Li-ion 18650]-->|7.4V|BUCK[5V Regulator LM2596]
-    BUCK-->|5V|ESP[ESP32-CAM <br> Web Server]
-    BUCK-->|5V|STM[STM32F407G-DISC1 <br> PID Motor Controller]
-    BAT-->|7.4V|DRV[Motor Driver L298N]
+    Browser[Browser dashboard]
+    WiFi[Wi-Fi network]
+    ESP[ESP32-CAM<br/>Web server + camera + RDT endpoint]
+    STM[STM32F407<br/>Motion + safety + sensors]
+    RDT[UART 115200 8N1<br/>RDT frames]
+    Driver[Motor driver]
+    Motors[Left and right DC motors]
+    Encoders[Quadrature encoders]
+    INA[INA219 power monitor]
 
-    DRV==>|High Current|M1((DC Motor 1))
-    DRV==>|High Current|M2((DC Motor 2))
-
-    ESP-.->|UART: Target Speed|STM
-    STM-.->|PWM & Dir|DRV
-
-    M1-.->|Mechanical Rotation|E1[Encoder 1]
-    E1-.->|Pulses Ch A/B <br> PID Feedback|STM
-    M2-.->|Mechanical Rotation|E2[Encoder 2]
-    E2-.->|Pulses Ch A/B <br> PID Feedback|STM
-
-    STM-->|3.3V|E1
-    STM-->|3.3V|E2
+    Browser -->|HTTP assets and WebSocket /ws| WiFi
+    WiFi --> ESP
+    ESP -->|RDT control, 50 ms| RDT
+    RDT --> STM
+    STM -->|RDT status, 500 ms| RDT
+    STM -->|PWM and direction| Driver
+    Driver --> Motors
+    Motors --> Encoders
+    Encoders --> STM
+    INA -->|I2C2| STM
+    ESP -->|MJPEG stream, port 81| Browser
 ```
 
-## Sequence Diagram
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Browser as Web Interface
-    participant Router as Local Network
-    participant ESP as ESP32-CAM
-    participant FS as LittleFS
-    participant STM as STM32F407G-DISC1
-    participant DRV as Motor Driver L298N
+### ESP32-CAM
 
-    Note over User, DRV: Part 0: System Boot & Hardware Check
-    ESP->>ESP: Run ESP_Boot() (Init Camera & Server)
-    alt Initialization Failed
-        ESP->>STM: UART TX: Send System Fault ('X')
-        STM->>STM: Trigger System_Fault (Red LED ON, PWM 0)
-        STM->>DRV: Halt Motors
-        ESP->>ESP: Freeze Execution (Error_Handler)
-    end
+The ESP32 owns:
 
-    Note over User, DRV: Part 1: Network Initialization
-    ESP->>Router: Attempt connection to saved SSID
-    alt Connection Failed
-        ESP->>ESP: Start Access Point Mode (Broadcast SSID)
-        User->>ESP: Connect to AP via Phone/PC 
-        User->>ESP: Provide new SSID and Password
-        ESP->>Router: Connect using new credentials
-    end
-    Router-->>ESP: DHCP Assign IP Address
-    ESP->>Router: Broadcast mDNS Name ("dart.local")
-    Note right of ESP: No Serial Monitor <br> needed for IP discovery.
+- Wi-Fi provisioning through WiFiManager.
+- mDNS name `dart.local`.
+- The browser dashboard and its WebSocket control endpoint.
+- The native camera stream server on port `81`.
+- RDT frame encoding, decoding, handshake supervision, and status publication.
+- Periodic transmission of the current motor, headlight, and speed command.
 
-    Note over User, DRV: Part 2: Loading UI & Video Stream
-    User->>Browser: Access http://dart.local
-    Browser->>ESP: mDNS Resolve IP & HTTP GET /
-    ESP->>FS: Request HTML/CSS/JS
-    FS-->>ESP: Return static files
-    ESP-->>Browser: HTTP 200 OK (Render UI)
-    Browser->>ESP: HTTP GET /stream 
-    ESP-->>Browser: HTTP 200 OK (multipart/x-mixed-replace)
-    loop Continuous Live Feed
-        ESP-->>Browser: Send MJPEG Frame
-    end
+The web assets are in `esp32_network_controller/data/` and are served explicitly by `server.cpp`:
 
-    Note over User, DRV: Part 3: User Input & Command Routing
-    User->>Browser: Press key(s) (e.g. 'W' or 'W' + 'A')
-    alt Opposing inputs on the same axis (e.g. hold 'W', then 'S')
-        Browser->>Browser: Keep first key active and remember the second
-        User->>Browser: Release 'W'
-        Browser->>Browser: Activate remembered 'S'
-    else Valid Input (e.g. 'W' + 'A')
-        Browser->>Browser: JS maps combination to a single char (e.g. 'W' or 'Q')
-        Browser->>ESP: HTTP POST /control (payload: 'Q')
-        ESP-->>Browser: HTTP 200 OK
-        Note right of ESP: Other single or combined commands <br> follow this exact same flow
-        ESP->>STM: UART TX: Send Char 'Q' 
-    end
+| Resource | Purpose |
+| --- | --- |
+| `/` | Dashboard HTML |
+| `/style.css` | Dashboard styling |
+| `/script.js` | Dashboard behavior |
+| `/ws` | Single-client WebSocket control and telemetry |
+| `http://<host>:81/stream` | MJPEG camera stream |
 
-    Note over User, DRV: Part 4: Logic Processing and Hardware Actuation
-    STM->>STM: Parse 'Q' & set Forward-Left state
-    STM->>DRV: Generate PWM & IN1/IN2 Logic
-    DRV-->>User: Rover executes forward-left movement
+Only one WebSocket client may control the rover. The active client sends the browser heartbeat message `P`; a missing heartbeat causes the ESP32 to disconnect the client, clear the command, and stop active movement input.
 
-    loop WiFi Heartbeat Status & Failsafe (Every 2000ms)
-        Browser->>ESP: HTTP GET /status (Browser Heartbeat)
-        ESP-->>Browser: HTTP 200 JSON (Battery, WiFi & Mode info)
-        
-        alt Driver inactive (>2500ms without GET /status or POST /control)
-            ESP->>STM: UART TX: Send Failsafe ('F')
-            STM->>STM: Trigger Network Failsafe (PWM 0, Orange LED ON)
-            STM->>DRV: Halt Motors
-            DRV-->>User: Rover safely stops
-        end
-    end
-    loop UART Heartbeat & Failsafe (Every 200ms)
-        ESP->>STM: UART TX: Heartbeat Signal ('H')
+### STM32F407
 
-        alt ESP-STM UART Broken (>500ms without 'H')
-            STM->>STM: Trigger Hardware Failsafe (PWM 0, Orange LED ON)
-            STM->>DRV: Halt Motors
-            DRV-->>User: Rover safely stops
-        end
-    end
+The STM32 owns:
+
+- Manual peripheral configuration and HAL startup.
+- The RDT UART receive/transmit service.
+- Motion direction and target-speed handling.
+- Two RMC motor-controller instances with PWM, direction GPIO, encoders, and PID control.
+- Lighting control.
+- System-state transitions, failsafe handling, and status reporting.
+- INA219 power monitoring through I2C2.
+
+The application superloop processes the link, motion, system-state, and lighting services.
+
+## Browser controls
+
+| Input | Effect |
+| --- | --- |
+| `W` | Forward |
+| `A` | Turn left |
+| `S` | Reverse |
+| `D` | Turn right |
+| Pointer buttons | Same movement commands |
+| `F` | Toggle headlight |
+| Arrow Up | Increase target speed |
+| Arrow Down | Decrease target speed |
+| Speed `-` / `+` buttons | Change target speed |
+
+Movement keys can be combined to produce diagonal commands. Opposing inputs on the same axis are remembered, so releasing the active direction can restore the other held direction.
+
+Target speed is sent independently from movement as a WebSocket text message:
+
+```text
+V<speed_mm_s>
 ```
 
-## State Machine Diagram
-```mermaid
-stateDiagram-v2
-    [*] --> Initialization : Power On <br> (Flip ON/OFF Switch)
-    
-    state Initialization {
-        direction LR
-        ESP_Boot --> STM_Boot
-    }
+Examples: `V0`, `V100`, and `V200`. The ESP32 accepts only decimal values from `0` through `200`, and only the active driver can change the setpoint.
 
-    Initialization --> Idle : Systems Ready & Connected
-    Initialization --> System_Fault : Init Failed <br> (Camera/Server Error)
+## Rover Data Transport (RDT)
 
-    Idle --> Moving : Valid Command Received <br> (e.g. 'W')
-    Moving --> Idle : Stop Command Received <br> (e.g. Key Release)
+RDT is the shared binary protocol between the ESP32 and STM32.
 
-    Moving --> Failsafe : Heartbeat Timeout <br>  (>500ms UART <br>  >2500ms WiFi)
-    Idle --> Failsafe : Heartbeat Timeout <br>  (>500ms UART <br>  >2500ms WiFi)
+### Physical link
 
-    Failsafe --> Idle : Heartbeat Restored <br> (WiFi & UART OK)
-    System_Fault --> [*] : Hardware Reboot <br> (Power Cycle)
+- UART
+- `115200` baud
+- `8N1`
+- No hardware flow control
+- ESP32 `Serial1`
+- STM32 `USART1`
 
-    note left of System_Fault
-        CRITICAL ERROR:
-        1. Send 'X'  <br> to STM32
-        2. Freeze ESP32  <br> Execution
-        3. Turn ON STM32 <br>  Red LED
-        Requires manual  <br> Power Cycle.
-    end note
+### Frame format
 
-    note right of Failsafe
-        FAILSAFE MODE:
-        1. All motors <br> STOP (PWM 0)
-        2. Turn ON  <br> Failsafe LED  <br> (STM32 Orange <br>  LED)
-        Recovers to Idle  <br> ONLY when <br>  Heartbeat 
-        confirms both  <br> WiFi and UART <br>  are active.
-    end note
+```text
+Start | Escaped Type | Escaped Length | Escaped Payload | Escaped CRC-8
+```
+
+| Field | Value |
+| --- | --- |
+| Start byte | `0xAA` |
+| Escape byte | `0x7D` |
+| CRC polynomial | `0x07` |
+| CRC input | `Type | Length | Payload` |
+| Control type | `0x01` |
+| Status type | `0x02` |
+| Handshake type | `0x03` |
+
+Escaping is applied to every byte after the start byte. The escape byte followed by `0xAA` represents a literal `0xAA`; the escape byte followed by `0x7D` represents a literal `0x7D`.
+
+### Control payload
+
+Control payload length is `3` bytes:
+
+```text
+[motor command] [headlight command] [target speed in mm/s]
+```
+
+The target-speed byte is limited to `0` through `200`. The ESP32 transmits the current control payload every `50 ms` while the link is online.
+
+| Command | Meaning |
+| --- | --- |
+| `0x80` | Forward |
+| `0x81` | Forward-left |
+| `0x82` | Left |
+| `0x83` | Backward-left |
+| `0x84` | Backward |
+| `0x85` | Backward-right |
+| `0x86` | Right |
+| `0x87` | Forward-right |
+| `0x88` | Stop |
+| `0x91` | System fault |
+| `0x92` | Failsafe |
+
+Headlight commands are `0x93` (on) and `0x94` (off).
+
+### Status payload
+
+Status payload length is `13` ASCII bytes:
+
+```text
+[battery percent: 000-100][current: +00.00/-00.00][speed: +000/-000]
+```
+
+The STM32 sends status every `500 ms`. The ESP32 decodes the payload and publishes battery, measured speed, link state, system state, and Wi-Fi RSSI to the active browser client every `300 ms`.
+
+### Handshake and watchdogs
+
+1. The STM32 sends a handshake request (`0x60`) every `50 ms`.
+2. The ESP32 requires three valid requests within the request interval.
+3. The ESP32 replies with handshake acknowledgment (`0x61`) and marks the link online.
+4. The STM32 accepts the link after a valid acknowledgment.
+
+| Watchdog | Timeout |
+| --- | ---: |
+| Handshake request interval | `100 ms` |
+| Handshake establishment | `1000 ms` |
+| STM32 control frame watchdog | `200 ms` |
+| ESP32 status frame watchdog | `1500 ms` |
+| Browser heartbeat watchdog | `1500 ms` |
+
+Only complete, valid, CRC-checked frames refresh the corresponding link watchdog. A control timeout stops the STM32 motion service and restarts the handshake in failsafe. A status timeout puts the ESP32 link offline and clears its active movement and speed commands.
+
+## STM32 services
+
+### Motion service
+
+The motion service converts a requested direction and non-negative linear speed into left and right wheel targets. It supports straight, turning, and diagonal commands, limits wheel targets to `200 mm/s`, and delays large direction reversals until the motors are near rest.
+
+Measured wheel speed is calculated from encoder counts at the `10 ms` control interval. The service maintains a ten-sample moving average and an EMA for reported rover speed.
+
+Current motor configuration:
+
+- Wheel circumference: `204 mm`
+- Encoder resolution: `2475 ticks/revolution`
+- Nominal motor speed: `90 RPM`
+- PID gains: `kp = 1.0`, `ki = 3.0`, `kd = 0.0`
+
+### Power service
+
+The power service owns the INA219 instance and exposes:
+
+```c
+P_Init()
+P_Process()
+P_ReadBusVoltage_V()
+P_ReadShuntVoltage_mV()
+P_ReadCurrent_A()
+P_ReadPower_W()
+P_ReadBatteryPercent()
+```
+
+`P_Process()` performs periodic power tasks:
+
+1. Read the raw bus voltage every `500 ms`.
+2. Apply a ten-sample moving-window average.
+3. Apply an EMA with `alpha = 0.20`.
+4. Convert the filtered voltage to a cached battery percentage.
+5. Request `SS_State_Systemfault` when raw voltage is at or below `6.0 V` continuously for at least `2 s`.
+
+The modeled battery range is `6.0 V` to `8.4 V` for a 2S Li-ion pack. The percentage is a **filtered linear approximation**, not an accurate state-of-charge estimator.
+
+## System states
+
+The STM32 system-state service uses:
+
+- `Boot`
+- `Idle`
+- `Moving`
+- `Failsafe`
+- `Systemfault`
+
+The ESP32 exposes corresponding browser-facing states as `offline`, `idle`, `moving`, `failsafe`, and `systemfault`. Failsafe is intended to recover after communication is restored. System fault is terminal for the current boot and requires a reboot or power cycle.
+
+## Repository layout
+
+```text
+esp32_network_controller/
+  data/       LittleFS dashboard assets
+  include/    ESP32 public headers
+  src/        ESP32 application, server, camera, and RDT code
+
+stm32_motor_controller/
+  Application/ STM32 services
+  BSP/         Motor and INA219 drivers
+  Core/        HAL startup, callbacks, and peripheral configuration
+  Drivers/     Vendored CMSIS and STM32 HAL sources
+
+shared/
+  rdt_protocol/ Shared RDT framing, CRC, encode, and decode implementation
 ```
