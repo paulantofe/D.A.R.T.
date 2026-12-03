@@ -23,7 +23,7 @@
 #define P_VOLTAGE_WINDOW_SIZE         10U        /**< Moving-average sample count */
 
 /* Filter state and cached output owned exclusively by the power service. */
-static float window_voltages[P_VOLTAGE_WINDOW_SIZE]; /**< Sampled raw voltages ring buffer */
+static float window_voltages[P_VOLTAGE_WINDOW_SIZE]; /**< Sampled raw voltages ring buffer 	*/
 static uint32_t write_index;                     /**< Next ring-buffer slot to replace */
 static volatile uint32_t sample_count;           /**< Number of valid window samples */
 static volatile float window_sum;                /**< Sum of valid window samples */
