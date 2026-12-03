@@ -135,12 +135,12 @@ Start | Escaped Type | Escaped Length | Escaped Payload | Escaped CRC-8
 | Start byte | `0xAA` |
 | Escape byte | `0x7D` |
 | CRC polynomial | `0x07` |
-| CRC input | `Type | Length | Payload` |
+| CRC input | Unescaped Type, Length, and Payload bytes |
 | Control type | `0x01` |
 | Status type | `0x02` |
 | Handshake type | `0x03` |
 
-Escaping is applied to every byte after the start byte. The escape byte followed by `0xAA` represents a literal `0xAA`; the escape byte followed by `0x7D` represents a literal `0x7D`.
+The CRC is calculated before escaping and does not include the start byte. Escaping is then applied to every byte after the start byte, including the CRC itself. The escape byte followed by `0xAA` represents a literal `0xAA`; the escape byte followed by `0x7D` represents a literal `0x7D`.
 
 ### Control payload
 
