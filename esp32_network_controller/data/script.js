@@ -6,6 +6,9 @@ const STREAM_URL = `http://${window.location.hostname}:81/stream`;
 const stream = document.getElementById('stream');
 const streamStatus = document.getElementById('stream-status');
 const videoContainer = document.querySelector('.video-container');
+const speedDecreaseButton = document.getElementById('btn-speed-decrease');
+const currentSpeedValue = document.getElementById('current-speed-value');
+const speedIncreaseButton = document.getElementById('btn-speed-increase');
 
 const statusContainers = {
   mode: document.getElementById('mode-status'),
@@ -32,6 +35,7 @@ let wsReconnectTimer = null;
 let heartbeatTimer = null;
 let retryStreamTimer = null;
 let streamConnected = false;
+let currentSpeedMmS = 0;
 
 /* ------------------------------------------------------- */
 
@@ -153,6 +157,9 @@ function connectWebSocket() {
 
 const HEADLIGHT_ON_COMMAND = 'F';
 const HEADLIGHT_OFF_COMMAND = 'f';
+const SPEED_STEP_MM_S = 10;
+const MAX_SPEED_MM_S = 200;
+const SPEED_MESSAGE_PREFIX = 'V';
 
 const buttons = {
   'w': document.getElementById('btn-forward'),
@@ -171,10 +178,6 @@ const keyAliases = {
   s: 's', S: 's',
   d: 'd', D: 'd',
   f: 'f', F: 'f',
-  ArrowUp: 'w',
-  ArrowLeft: 'a',
-  ArrowDown: 's',
-  ArrowRight: 'd',
 };
 
 const commands = {
@@ -228,6 +231,31 @@ function sendCommand(command, nextHeadlightState) {
   headlightStatus.textContent = headlightOn ? 'On' : 'Off';
   commandStatus.textContent = commandsMessage[command[0]];
   headlightButton.classList.toggle('pressed', headlightOn);
+}
+
+function updateSpeedUI() {
+  currentSpeedValue.textContent = `${currentSpeedMmS} mm/s`;
+}
+
+function sendTargetSpeed() {
+  if (!sessionAuthorized || !ws || ws.readyState !== WebSocket.OPEN) {
+    return;
+  }
+
+  ws.send(`${SPEED_MESSAGE_PREFIX}${currentSpeedMmS}`);
+}
+
+function setTargetSpeed(nextSpeed) {
+  if (!canControl) return;
+
+  currentSpeedMmS = Math.max(0, Math.min(MAX_SPEED_MM_S, nextSpeed));
+  updateSpeedUI();
+  sendTargetSpeed();
+}
+
+function changeTargetSpeed(delta, event) {
+  event.preventDefault();
+  setTargetSpeed(currentSpeedMmS + delta);
 }
 
 function updateCommand(nextHeadlightState = headlightOn) {
@@ -288,9 +316,21 @@ function resetControlUI() {
   if (headlightStatus) headlightStatus.textContent = 'N/A';
   headlightButton?.classList.remove('pressed');
   if (commandStatus) commandStatus.textContent = 'N/A';
+  currentSpeedMmS = 0;
+  updateSpeedUI();
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowUp') {
+    changeTargetSpeed(SPEED_STEP_MM_S, event);
+    return;
+  }
+
+  if (event.key === 'ArrowDown') {
+    changeTargetSpeed(-SPEED_STEP_MM_S, event);
+    return;
+  }
+
   const key = keyAliases[event.key];
 
   if (!key || event.repeat) {
@@ -336,6 +376,14 @@ headlightButton?.addEventListener('pointerdown', (event) => {
   toggleHeadlight(event);
 });
 
+speedDecreaseButton?.addEventListener('pointerdown', (event) => {
+  changeTargetSpeed(-SPEED_STEP_MM_S, event);
+});
+
+speedIncreaseButton?.addEventListener('pointerdown', (event) => {
+  changeTargetSpeed(SPEED_STEP_MM_S, event);
+});
+
 window.addEventListener('blur', clearPressedInputs);
 
 /* ------------------------------------------------------------------------- */
@@ -344,10 +392,15 @@ window.addEventListener('blur', clearPressedInputs);
 /* ------------------ Telemetry ------------------ */
 
 function updateTelemetryUI(json) {
+  const wasControllable = canControl;
   canControl =
     json.Link_State === 'online' &&
     json.System_State !== 'systemfault' &&
     json.System_State !== 'offline';
+
+  if (canControl && !wasControllable) {
+    sendTargetSpeed();
+  }
 
   if (!canControl || json.System_State === 'failsafe' || json.Link_State !== 'online') {
     resetControlUI();
