@@ -69,6 +69,28 @@ static void P_FilterRawVoltage(float raw_voltage) {
    }
 }
 
+static HAL_StatusTypeDef P_CheckBatteryLevel(float raw_voltage) {
+	if (raw_voltage > P_LI_ION_THRESHOLD_V) {
+		under_threshold_active = false;
+		time_under_threshold = 0U;
+		return HAL_OK;
+	}
+
+	const uint32_t now = HAL_GetTick();
+
+	if (!under_threshold_active) {
+		under_threshold_active = true;
+		time_under_threshold = now;
+		return HAL_OK;
+	}
+
+	if (now - time_under_threshold >= P_MAX_TIME_UNDER_THRESHOLD_MS) {
+		return SS_RequestState(SS_State_Systemfault);
+	}
+
+	return HAL_OK;
+}
+
 /* ---------------------------------------------------------------- */
 
 
