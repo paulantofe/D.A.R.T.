@@ -25,7 +25,7 @@ I2C_HandleTypeDef hi2c2;
 
 /* -------------- Hardware Configuration APIs -------------- */
 
-void SystemClock_Config(void) {
+HAL_StatusTypeDef SystemClock_Config(void) {
 	RCC_OscInitTypeDef osc_init = { 0 };
 	RCC_ClkInitTypeDef clk_init = { 0 };
 
@@ -45,6 +45,7 @@ void SystemClock_Config(void) {
 	osc_init.PLL.PLLQ = 7;
 	if (HAL_RCC_OscConfig(&osc_init) != HAL_OK) {
 		SS_RequestState(SS_State_Systemfault);
+		return HAL_ERROR;
 	}
 
 	clk_init.ClockType = RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
@@ -54,7 +55,10 @@ void SystemClock_Config(void) {
 	clk_init.APB2CLKDivider = RCC_HCLK_DIV2;
 	if (HAL_RCC_ClockConfig(&clk_init, FLASH_LATENCY_5) != HAL_OK) {
 		SS_RequestState(SS_State_Systemfault);
+		return HAL_ERROR;
 	}
+
+	return HAL_OK;
 }
 
 void LED_Config(void) {

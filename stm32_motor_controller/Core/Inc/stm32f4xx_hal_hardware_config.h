@@ -29,8 +29,10 @@
  *            - SYSCLK / HCLK : 168 MHz
  *            - APB1 (PCLK1)  :  42 MHz
  *            - APB2 (PCLK2)  :  84 MHz
+ * @retval  HAL_OK    Clock configuration completed successfully.
+ * @retval  HAL_ERROR Clock configuration failed and a system fault was requested.
  */
-void SystemClock_Config(void);
+HAL_StatusTypeDef SystemClock_Config(void);
 
 /**
  * @brief   Configure the on-board Status LEDs.
