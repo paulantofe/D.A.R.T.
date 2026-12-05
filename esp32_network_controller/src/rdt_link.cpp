@@ -246,6 +246,7 @@ void RDT_Handle_Status(RDT_Frame_t *frame) {
 
     if (decode_result == RDT_RESULT_OK) {
         battery_level = String(battery_percent);
+        current_a_display = String(current_a, 2);
         speed_mm_s_display = String(speed_mm_s);
         last_status_received = millis();
     }

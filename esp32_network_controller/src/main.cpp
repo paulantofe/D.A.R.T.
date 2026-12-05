@@ -28,6 +28,9 @@ volatile uint8_t current_speed_mm_s = RDT_CONTROL_MAX_SPEED_MM_S;
 /** Latest decoded battery voltage display value. */
 String battery_level = "N/A";
 
+/** Latest decoded rover current consumption display value in amperes. */
+String current_a_display = "N/A";
+
 /** Latest decoded rover speed display value in millimeters per second. */
 String speed_mm_s_display = "N/A";
 

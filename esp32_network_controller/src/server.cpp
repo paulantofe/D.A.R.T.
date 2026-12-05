@@ -292,17 +292,19 @@ static void SendStatusToActiveClient(void) {
     const auto sys_state = Get_SystemState_String();
     const auto lnk_state = Get_LinkState_String();
 
-    char json[200];
+    char json[220];
     const int len = snprintf(
         json, sizeof(json),
         "{\"type\":\"status\","
         "\"RSSI\":%d,"
         "\"Battery\":\"%s\","
+        "\"Current\":\"%s\","
         "\"System_State\":\"%s\","
         "\"Link_State\":\"%s\","
         "\"Speed\":\"%s\"}",
         WiFi.RSSI(),
         ToCStr(battery_level),
+        ToCStr(current_a_display),
         ToCStr(sys_state),
         ToCStr(lnk_state),
         ToCStr(speed_mm_s_display)

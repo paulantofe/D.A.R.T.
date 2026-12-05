@@ -15,6 +15,7 @@ const statusContainers = {
   mode_dot: document.getElementById('mode-dot'),
   wifi: document.getElementById('wifi-status'),
   battery: document.getElementById('battery-status'),
+  current: document.getElementById('current-status'),
   system: document.getElementById('system-status'),
   clients: document.getElementById('stream-clients-status'),
   link: document.getElementById('hardware-status'),
@@ -415,6 +416,10 @@ function updateTelemetryUI(json) {
   }
   if (statusContainers.wifi) statusContainers.wifi.textContent = json.RSSI;
   if (statusContainers.battery) statusContainers.battery.textContent = json.Battery;
+  if (statusContainers.current) {
+    statusContainers.current.textContent =
+      json.Current === 'N/A' ? 'N/A' : `${json.Current} A`;
+  }
   if (statusContainers.system) {
     statusContainers.system.textContent =
       json.System_State === 'idle' || json.System_State === 'moving'
