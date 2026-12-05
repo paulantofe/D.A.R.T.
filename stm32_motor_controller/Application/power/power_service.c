@@ -127,9 +127,9 @@ HAL_StatusTypeDef P_Init(void) {
 	hina.config.hi2c = &hi2c2;
 	hina.config.i2c_addr = INA_ADDR_GND_GND;
 	hina.config.r_shunt_ohm = 0.1f;
-	hina.config.max_current_a = 0.5f;
+	hina.config.max_current_a = 3.2f;
 	hina.config.bus_range = INA_BRNG_16V;
-	hina.config.pga_gain = INA_PGA_80MV;
+	hina.config.pga_gain = INA_PGA_320MV;
 	hina.config.bus_adc = INA_BADC_16S;
 	hina.config.shunt_adc = INA_SADC_16S;
 	hina.config.mode = INA_MODE_SHUNT_BUS_CONT;
