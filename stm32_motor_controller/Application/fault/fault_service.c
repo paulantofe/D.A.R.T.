@@ -8,6 +8,7 @@
 
 #include "fault_service.h"
 #include "lighting_service.h"
+#include "motion_service.h"
 #include <stdbool.h>
 
 /* ------------------ General Definitions ------------------ */
@@ -61,6 +62,21 @@ static HAL_StatusTypeDef F_SetLightingState(const SS_State_t state) {
 	return HAL_TIMEOUT;
 }
 
+/**
+ * @brief Request a stopped motion state.
+ * @retval HAL_OK      Motion service accepted both stop commands.
+ * @retval HAL_ERROR   Motion service is unavailable or rejected a command.
+ */
+static HAL_StatusTypeDef F_StopMotion(void) {
+	if (M_SetDirection(M_DIRECTION_STOP) != HAL_OK
+			|| M_SetLinearSpeed(0.0f) != HAL_OK) {
+		return HAL_ERROR;
+	}
+
+	M_RequestMotionProcess();
+	return M_Process();
+}
+
 /* ------------------------------------------------------------- */
 
 
@@ -75,6 +91,10 @@ HAL_StatusTypeDef F_Init(void) {
 HAL_StatusTypeDef F_EnterFailsafe(void) {
 	if (fault_service.fault_state == F_State_Systemfault
 			|| !fault_service.is_initialized) {
+		return HAL_ERROR;
+	}
+
+	if (F_StopMotion() != HAL_OK) {
 		return HAL_ERROR;
 	}
 
@@ -95,6 +115,8 @@ HAL_StatusTypeDef F_ExitFailsafe(void) {
 void F_EnterSystemfault(void) {
 	fault_service.fault_state = F_State_Systemfault;
 	(void)F_SetLightingState(SS_State_Systemfault);
+
+	(void)F_StopMotion();
 
 	__disable_irq();
 	while (1) {
