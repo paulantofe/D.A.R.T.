@@ -30,8 +30,8 @@ extern volatile uint8_t current_speed_mm_s;
 /** Battery charge percentage, or "N/A" when it is unavailable. */
 extern String battery_level;
 
-/** Latest decoded rover speed in metres per second. */
-extern String speed_mps;
+/** Latest decoded rover speed in millimeters per second. */
+extern String speed_mm_s_display;
 
 /* -------------------------------------------------------------- */
 

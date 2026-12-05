@@ -305,7 +305,7 @@ static void SendStatusToActiveClient(void) {
         ToCStr(battery_level),
         ToCStr(sys_state),
         ToCStr(lnk_state),
-        ToCStr(speed_mps)
+        ToCStr(speed_mm_s_display)
     );
 
     if (len > 0 && static_cast<size_t>(len) < sizeof(json)) {

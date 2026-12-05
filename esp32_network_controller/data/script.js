@@ -421,7 +421,10 @@ function updateTelemetryUI(json) {
         ? 'Online'
         : json.System_State;
   }
-  if (statusContainers.status) statusContainers.status.textContent = json.Speed;
+  if (statusContainers.status) {
+    statusContainers.status.textContent =
+      json.Speed === 'N/A' ? 'N/A' : `${json.Speed} mm/s`;
+  }
 }
 
 /* ----------------------------------------------- */
